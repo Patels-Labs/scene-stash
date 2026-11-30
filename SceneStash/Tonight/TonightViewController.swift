@@ -1,7 +1,8 @@
 import UIKit
 import WidgetKit
 
-/// Tonight's programme: what you're in the middle of, laid out on the clock from now until lights up.
+/// Now: whatever's on the clock leads, then what's next. With nothing running or planned it's recommendations,
+/// with no times on them: a clock only goes on things you've started or planned.
 final class TonightViewController: UIViewController, UICollectionViewDelegate {
     nonisolated struct UpNext: Hashable { let show: Title; let episode: Episode; let remaining: Int; let runtime: Int?; var position = 0 }
     nonisolated struct Film: Hashable { let title: Title; let position: Int; let runtime: Int }
@@ -9,7 +10,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     /// Tonight's night out: blocked from doors until the lights come up.
     nonisolated struct Outing: Hashable { let uuid: String; let title: Title; let place: String?; let minutes: Int }
     nonisolated enum Slot: Hashable {
-        case episode(UpNext), film(Film), pick(Film), free, intermission(Int)
+        case episode(UpNext), film(Film), pick(Film), intermission(Int)
         /// A night out, and the time before it to get there.
         case outing(Outing), headOut(Int)
 
@@ -18,7 +19,6 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             case .episode(let u): max((u.runtime ?? 45) - u.position / 60, 1)
             case .film(let f): max(f.runtime - f.position / 60, 1)
             case .pick(let f): f.runtime
-            case .free: 0
             case .intermission(let m), .headOut(let m): m
             case .outing(let o): o.minutes
             }
@@ -28,7 +28,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             case .episode(let u): u.show
             case .film(let f), .pick(let f): f.title
             case .outing(let o): o.title
-            case .free, .intermission, .headOut: nil
+            case .intermission, .headOut: nil
             }
         }
     }
@@ -41,7 +41,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     private var upNext: [UpNext] = []
     private var programme: [Slot] = []
     /// False until the first programme is worked out, so the hero doesn't offer "nothing on" while it loads.
-    private var planned = false
+    private var loaded = false
     private var upcoming: [Upcoming] = []
     private var trending: [Title] = []
     private var refreshTask: Task<Void, Never>?
@@ -50,9 +50,12 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     private var marathon: (name: String, doors: Date)?
     /// Tonight's night out, when there is one: the programme bends around its showtime.
     private var outingTimes: (showtime: Date, lightsUp: Date)?
-    private var doors: Date { marathon?.doors ?? min(Self.doors(), outingTimes?.showtime ?? .distantFuture) }
-    /// Midnight-ish, or later if tonight's film runs past it.
+    private var doors: Date { marathon?.doors ?? .now }
+    /// Midnight-ish, or later if tonight's film runs past it. Only "I've Got…" still uses it.
     private var lightsUp: Date { max(Self.lightsUp(), outingTimes?.lightsUp ?? .distantPast) }
+    /// Something you've actually planned for today: a marathon day or a night out. Only then does the whole
+    /// programme go on the clock.
+    private var planned: Bool { marathon != nil || outingTimes != nil }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -78,6 +81,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             applySnapshot()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(storeChanged), name: .NSManagedObjectContextObjectsDidChange, object: Store.shared.context)
+        NotificationCenter.default.addObserver(self, selector: #selector(watchChanged), name: .watchChanged, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -120,6 +124,14 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         }
     }
 
+    /// Started, paused or finished: the hero follows straight away rather than waiting for the store to settle.
+    @objc private func watchChanged() {
+        guard loaded else { return }
+        programme = buildProgramme()
+        applySnapshot()
+        Task { await writeWidgets() }
+    }
+
     // MARK: Data
 
     private func refresh() {
@@ -147,7 +159,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             }
             upNext = next
             programme = buildProgramme()
-            planned = true
+            loaded = true
             Alerts.reschedule(Array(details.values))
 
             var soon: [Upcoming] = []
@@ -188,28 +200,53 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
                     if gap > 0 { slots.append(.intermission(gap)) }
                 }
             }
-            return slots
+            return withSession(slots)
         }
         marathon = nil
         let night = Store.shared.tonightsNight()
         outingTimes = night.flatMap { n in n.showtime.flatMap { s in n.lightsUp.map { (s, $0) } } }
         let films = Store.shared.all(.watching).filter { $0.mediaType == .movie && $0.runtime > 0 && Int($0.tmdbID) != night.map { Int($0.tmdbID) } }
             .map { Slot.film(Film(title: $0.title, position: Int($0.position), runtime: Int($0.runtime))) }
-        var slots = Array(upNext.prefix(1).map(Slot.episode)) + films + upNext.dropFirst().map(Slot.episode)
+        var slots = withSession(Array(upNext.prefix(1).map(Slot.episode)) + films + upNext.dropFirst().map(Slot.episode))
         if let night, let uuid = night.uuid, let times = outingTimes {
             return Self.around(night: Outing(uuid: uuid, title: night.title, place: night.whereLine, minutes: 0),
                                showtime: times.showtime, lightsUp: times.lightsUp, doors: doors, queue: slots)
         }
-        let used = slots.reduce(0) { $0 + $1.minutes }
-        let left = Int(lightsUp.timeIntervalSince(doors) / 60) - used
         if let pick = Store.shared.all(.watchlist).first(where: {
-            $0.mediaType == .movie && $0.runtime > 0 && Int($0.runtime) <= left && ($0.releaseDate.map { DateText.isPast($0) } ?? true)
+            $0.mediaType == .movie && $0.runtime > 0 && ($0.releaseDate.map { DateText.isPast($0) } ?? true)
         }) {
             slots.append(.pick(Film(title: pick.title, position: 0, runtime: Int(pick.runtime))))
         }
-        let rest = left - slots.reduce(0) { $0 + $1.minutes } + used
-        if !slots.isEmpty, rest >= 20 { slots.append(.free) }
         return slots
+    }
+
+    /// Whatever's on the clock leads, whatever the plan: it's what you're actually watching. It comes out of
+    /// the queue if it's already in it, or is made up from the session if it isn't (a film you started from search).
+    private func withSession(_ slots: [Slot]) -> [Slot] {
+        guard let s = WatchSession.shared.state else { return slots }
+        var slots = slots
+        if let i = slots.firstIndex(where: { Self.isLive($0, s) }) { return [slots.remove(at: i)] + slots }
+        if let k = s.key {
+            let episode = Episode(id: s.id * 10_000 + k.season * 100 + k.episode, seasonNumber: k.season, episodeNumber: k.episode,
+                                  name: "Episode \(k.episode)", overview: nil, stillPath: nil, airDate: nil, runtime: s.runtime)
+            return [.episode(UpNext(show: s.title, episode: episode, remaining: 0, runtime: s.runtime))] + slots
+        }
+        return [.film(Film(title: s.title, position: 0, runtime: s.runtime))] + slots
+    }
+
+    /// The slot that the running session is keeping time against.
+    static func isLive(_ slot: Slot, _ s: WatchSession.State) -> Bool {
+        switch slot {
+        case .film(let f), .pick(let f): s.key == nil && f.title.id == s.id
+        case .episode(let u): u.show.id == s.id && s.key == EpisodeKey(season: u.episode.seasonNumber, episode: u.episode.episodeNumber)
+        default: false
+        }
+    }
+
+    /// The running session, when it's leading the programme.
+    private var live: WatchSession.State? {
+        guard let s = WatchSession.shared.state, let first = programme.first, Self.isLive(first, s) else { return nil }
+        return s
     }
 
     /// A night out holds its place: what fits before it plays first (leaving half an hour to get there),
@@ -282,26 +319,31 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         await WatchSession.shared.savePoster(url, to: SharedBox.posterURL(title.id), width: 600)
     }
 
-    /// The programme starts now in the evening; earlier in the day it waits for doors at eight.
-    static func doors(now: Date = .now) -> Date {
-        let cal = Calendar.current
-        let hour = cal.component(.hour, from: now)
-        guard hour >= 5, hour < 19 else { return now }
-        return cal.date(bySettingHour: 20, minute: 0, second: 0, of: now) ?? now
+    /// When each slot starts. A running session goes by its own clock, so pauses push everything after it back.
+    private func startTimes() -> [Date] {
+        guard let s = live else {
+            var t = doors
+            return programme.map { slot in defer { t += TimeInterval(slot.minutes * 60) }; return t }
+        }
+        var t = s.ends
+        return [s.startedAt] + programme.dropFirst().map { slot in defer { t += TimeInterval(slot.minutes * 60) }; return t }
     }
 
-    private func startTimes() -> [Date] {
-        var t = doors
-        return programme.map { slot in defer { t += TimeInterval(slot.minutes * 60) }; return t }
+    /// When you're done: the end of the plan, or of what's running. Nothing when there's neither.
+    private var doneBy: Date? {
+        if planned, let slot = programme.last, let start = startTimes().last { return start + TimeInterval(slot.minutes * 60) }
+        return live?.ends
     }
 
     private func finish(_ slot: Slot) {
+        // The session marks it watched itself, and ends the Live Activity on a finished frame.
+        if let s = WatchSession.shared.state, Self.isLive(slot, s) { Task { await WatchSession.shared.finish() }; return }
         switch slot {
         case .episode(let u):
             Store.shared.setWatched([EpisodeKey(season: u.episode.seasonNumber, episode: u.episode.episodeNumber)], watched: true, show: u.show, runtime: u.runtime)
         case .film(let f), .pick(let f):
             Store.shared.track(f.title, status: .seen, runtime: f.runtime)
-        case .free, .intermission, .headOut, .outing: break
+        case .intermission, .headOut, .outing: break
         }
         Haptics.success()
     }
@@ -313,13 +355,17 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
 
     // MARK: Collection
 
-    /// The hero's pages: every title on tonight's programme, in order. A marathon can play one show twice, hence `nth`.
+    /// The hero's pages: every title on the programme, in order. A marathon can play one show twice, hence `nth`.
+    /// Times show for a plan, or for what's running and the one after it; the rest is a guess, so it goes untimed.
     private var heroPages: [TonightHeroCell.Page] {
         var seen: [Title: Int] = [:]
-        return zip(programme, startTimes()).compactMap { slot, starts in
+        let live = live
+        return zip(programme, startTimes()).enumerated().compactMap { i, pair in
+            let (slot, starts) = pair
             guard let title = slot.title else { return nil }
             defer { seen[title, default: 0] += 1 }
-            return .init(key: .init(title: title, nth: seen[title, default: 0]), slot: slot, starts: starts)
+            let timed = planned || (live != nil && i <= 1)
+            return .init(key: .init(title: title, nth: seen[title, default: 0]), slot: slot, starts: timed ? starts : nil, live: i == 0 ? live : nil)
         }
     }
 
@@ -341,7 +387,8 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
 
     private func configureDataSource() {
         let heroReg = UICollectionView.CellRegistration<TonightHeroCell, Item> { [unowned self] cell, _, _ in
-            cell.heading.text = marathon?.name ?? "Tonight"
+            cell.heading.text = marathon?.name ?? "Now"
+            cell.subheading.text = doneBy.map { "Done by \($0.formatted(date: .omitted, time: .shortened))" }
             cell.onPrimary = { [weak self] slot in self?.primary(slot) }
             cell.onDone = { [weak self] slot in self?.finish(slot) }
             cell.onOpen = { [weak self] title in
@@ -350,7 +397,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             }
             cell.onSettings = { [weak self] in self?.present(UINavigationController(rootViewController: SettingsViewController()), animated: true) }
             cell.onTime = { [weak self] in self?.timeFit() }
-            if planned { cell.show(heroPages, suggestion: trending.first) }
+            if loaded { cell.show(heroPages, suggestion: trending.first) }
         }
         let nightReg = UICollectionView.CellRegistration<WideLockup, Item> { cell, _, item in
             guard case .night(let uuid) = item, let night = Store.shared.night(uuid: uuid) else { return }
@@ -406,9 +453,13 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
 
     // MARK: Actions
 
-    /// The hero's white button: start a film on the clock, open an episode, or head to the cinema.
+    /// The hero's white button: pause or resume what's running, start a film or episode on the clock, or head to the cinema.
     private func primary(_ slot: Slot?) {
         Haptics.tap()
+        if let slot, let s = WatchSession.shared.state, Self.isLive(slot, s) {
+            Task { s.pausedAt == nil ? await WatchSession.shared.pause() : await WatchSession.shared.resume() }
+            return
+        }
         switch slot {
         case .film(let f), .pick(let f):
             Task {
@@ -416,9 +467,11 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
                 let stinger = (detail?.midCredits ?? false) || (detail?.afterCredits ?? false)
                 withPass { Task { await WatchSession.shared.start(f.title, runtime: f.runtime, from: f.position, stinger: stinger) } }
             }
-        case .episode(let u): navigationController?.pushViewController(EpisodeViewController(show: u.show, episode: u.episode), animated: true)
+        case .episode(let u):
+            let key = EpisodeKey(season: u.episode.seasonNumber, episode: u.episode.episodeNumber)
+            withPass { Task { await WatchSession.shared.start(u.show, runtime: u.runtime ?? 45, from: u.position, stinger: false, episode: key) } }
         case .outing(let o): if let night = Store.shared.night(uuid: o.uuid) { navigationController?.pushViewController(NightViewController(night: night), animated: true) }
-        case .free, .intermission, .headOut, nil: openSearch()
+        case .intermission, .headOut, nil: openSearch()
         }
     }
 
@@ -490,11 +543,12 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
 
 // MARK: - Hero
 
-/// The top of Tonight: everything on the programme, big, one title to a page. The dots fill as each
-/// page's time runs out, the way the TV app's hero does, and stop whenever you're holding or reading it.
+/// The top of Now: everything on the programme, big, one title to a page. The dots fill as each
+/// page's time runs out, the way the TV app's hero does, and stop whenever you're holding or reading it,
+/// or while something's showing: then the hero stays on what you're watching.
 final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIPageControlTimerProgressDelegate {
     nonisolated struct Key: Hashable { let title: Title?; let nth: Int }
-    struct Page { let key: Key; let slot: TonightViewController.Slot; let starts: Date }
+    struct Page { let key: Key; let slot: TonightViewController.Slot; let starts: Date?; var live: WatchSession.State? = nil }
 
     var onPrimary: ((TonightViewController.Slot?) -> Void)?
     var onDone: ((TonightViewController.Slot) -> Void)?
@@ -504,6 +558,8 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
     /// False while another screen is in front.
     var onScreen = true { didSet { updateTimer() } }
     let heading = UILabel.make(Theme.text(.largeTitle, weight: .bold))
+    /// "Done by 23:18", when there's something running or planned.
+    let subheading = UILabel.make(Theme.text(.subheadline, weight: .semibold).monospacedDigits, Theme.accent)
 
     private let settings = CapsuleButton.circle("gearshape", label: "Settings")
     private let time = CapsuleButton.circle("hourglass", label: "I've got…")
@@ -514,6 +570,8 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
     private var pages: [Key: Page] = [:]
     private var suggestion: Title?
     private var dragging = false, menuOpen = false
+    /// Something's showing on the first page, so the pages don't move by themselves.
+    private var holds = false
     /// The pager is on its way somewhere by itself, so its position shouldn't move the dots.
     private var autoScrolling = false
 
@@ -536,7 +594,7 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
         pager.pin(to: contentView)
         let page = UICollectionView.CellRegistration<TonightHeroPageCell, Key> { [weak self] cell, _, key in
             guard let self else { return }
-            if let page = pages[key] { cell.configure(page.slot, starts: page.starts) } else { cell.configureEmpty(suggestion) }
+            if let page = pages[key] { cell.configure(page.slot, starts: page.starts, live: page.live) } else { cell.configureEmpty(suggestion) }
             cell.onPrimary = { [weak self] in self?.onPrimary?(self?.pages[key]?.slot) }
             cell.onDone = { [weak self] in if let slot = self?.pages[key]?.slot { self?.onDone?(slot) } }
             cell.onOpen = { [weak self] in if let slot = self?.pages[key]?.slot, let title = slot.title { self?.onOpen?(title) } }
@@ -556,11 +614,14 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
         // Pages that move by themselves are out for anyone who's asked for less motion or is using VoiceOver.
         if !UIAccessibility.isReduceMotionEnabled && !UIAccessibility.isVoiceOverRunning { control.progress = timer }
 
-        [heading, time, settings, control].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
+        let titles = UIStackView(arrangedSubviews: [heading, subheading])
+        titles.axis = .vertical
+        titles.alignment = .leading
+        [titles, time, settings, control].forEach { contentView.addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 62),
-            heading.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Shelf.margin),
-            heading.trailingAnchor.constraint(lessThanOrEqualTo: time.leadingAnchor, constant: -12),
+            titles.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 62),
+            titles.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Shelf.margin),
+            titles.trailingAnchor.constraint(lessThanOrEqualTo: time.leadingAnchor, constant: -12),
             time.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
             time.trailingAnchor.constraint(equalTo: settings.leadingAnchor, constant: -10),
             settings.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
@@ -575,6 +636,9 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
 
     func show(_ new: [Page], suggestion: Title?) {
         self.suggestion = suggestion
+        subheading.isHidden = subheading.text == nil
+        let held = holds
+        holds = new.first?.live != nil
         pages = Dictionary(uniqueKeysWithValues: new.map { ($0.key, $0) })
         let keys = new.isEmpty ? [Key(title: nil, nth: 0)] : new.map(\.key)
         let existing = Set(data.snapshot().itemIdentifiers)
@@ -584,12 +648,17 @@ final class TonightHeroCell: UICollectionViewCell, UICollectionViewDelegate, UIP
         snap.reconfigureItems(keys.filter(existing.contains))
         data.apply(snap, animatingDifferences: !existing.isEmpty && !UIAccessibility.isReduceMotionEnabled)
         control.numberOfPages = keys.count
+        // Just started something: bring it round to the front.
+        if holds, !held, control.currentPage != 0 {
+            control.currentPage = 0
+            go(to: 0)
+        }
         updateTimer()
         Task { for page in new { if let title = page.slot.title { await HeroView.prepare(title) } } }
     }
 
     private func updateTimer() {
-        if onScreen && !dragging && !menuOpen { timer.resumeTimer() } else { timer.pauseTimer() }
+        if onScreen && !dragging && !menuOpen && !holds { timer.resumeTimer() } else { timer.pauseTimer() }
     }
 
     private func go(to page: Int) {
@@ -657,6 +726,10 @@ final class TonightHeroPageCell: UICollectionViewCell {
     var onOpen: (() -> Void)?
     var onMenu: ((Bool) -> Void)? { didSet { more.onMenu = onMenu } }
     private let hero = HeroView()
+    /// What this page is: Now Showing, Up Next, From Your Watchlist…
+    private let eyebrow = UILabel.make(Theme.text(.caption1, weight: .bold), Theme.accent)
+    /// How far into what's showing.
+    private let progress = UIProgressView(progressViewStyle: .bar)
     private let primary = CapsuleButton.primary("Resume", image: "play.fill")
     private let more = MenuCircleButton()
     /// What this page showed last, so the next episode of the same show fades in rather than snapping.
@@ -675,69 +748,109 @@ final class TonightHeroPageCell: UICollectionViewCell {
         buttons.spacing = 12
         buttons.alignment = .center
         primary.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        eyebrow.textAlignment = .center
+        hero.content.insertArrangedSubview(eyebrow, at: 0)
+        progress.trackTintColor = UIColor(white: 1, alpha: 0.22)
+        progress.progressTintColor = .white
+        progress.layer.cornerRadius = 2
+        progress.clipsToBounds = true
+        progress.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        progress.heightAnchor.constraint(equalToConstant: 4).isActive = true
+        hero.content.addArrangedSubview(progress)
         hero.content.addArrangedSubview(buttons)
         primary.addAction(UIAction { [weak self] _ in self?.onPrimary?() }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ slot: TonightViewController.Slot, starts: Date) {
+    func configure(_ slot: TonightViewController.Slot, starts: Date?, live: WatchSession.State?) {
         guard let title = slot.title else { return }
         let nextUp = current?.title == title && current != slot
         current = slot
-        guard nextUp else { return fill(slot, title: title, starts: starts) }
+        guard nextUp else { return fill(slot, title: title, starts: starts, live: live) }
         UIView.transition(with: hero, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
-            self.fill(slot, title: title, starts: starts)
+            self.fill(slot, title: title, starts: starts, live: live)
         }
     }
 
-    private func fill(_ slot: TonightViewController.Slot, title: Title, starts: Date) {
-        let now = starts <= .now
-        let ends = starts + TimeInterval(slot.minutes * 60)
-        let timing = now ? "Done by \(ends.formatted(date: .omitted, time: .shortened))" : "Starts \(starts.formatted(date: .omitted, time: .shortened))"
+    private func fill(_ slot: TonightViewController.Slot, title: Title, starts: Date?, live: WatchSession.State?) {
+        let short = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
         var meta: String
         var watched = "Mark as Watched"
+        var code: String?
+        let play = { (text: String) in
+            self.primary.configuration?.title = text
+            self.primary.configuration?.image = UIImage(systemName: "play.fill")
+        }
+        eyebrow.textColor = Theme.accent
+        progress.isHidden = live == nil
         switch slot {
         case .film(let f):
             meta = f.position >= 60 ? "Film · \(DateText.runtime(slot.minutes)) left" : "Film · \(DateText.runtime(f.runtime))"
-            primary.configuration?.title = f.position >= 60 ? "Resume" : "Start Watching"
-            primary.configuration?.image = UIImage(systemName: "play.fill")
+            eyebrow.text = f.position >= 60 ? "Pick Up Where You Left Off" : "Ready When You Are"
+            play(f.position >= 60 ? "Resume" : "Start Watching")
         case .pick(let f):
-            meta = "From your watchlist · \(DateText.runtime(f.runtime))"
-            primary.configuration?.title = "Start Watching"
-            primary.configuration?.image = UIImage(systemName: "play.fill")
+            meta = "Film · \(DateText.runtime(f.runtime))"
+            eyebrow.text = "From Your Watchlist"
+            play("Start Watching")
         case .episode(let u):
-            meta = "S\(u.episode.seasonNumber), E\(u.episode.episodeNumber) · " + (u.position >= 60 ? "\(DateText.runtime(slot.minutes)) left" : u.episode.name)
-            primary.configuration?.title = (u.position >= 60 ? "Resume" : "Start") + " S\(u.episode.seasonNumber), E\(u.episode.episodeNumber)"
-            primary.configuration?.image = UIImage(systemName: "play.fill")
-            watched = "Mark S\(u.episode.seasonNumber), E\(u.episode.episodeNumber) as Watched"
+            let se = "S\(u.episode.seasonNumber), E\(u.episode.episodeNumber)"
+            code = se
+            meta = "\(se) · " + (u.position >= 60 ? "\(DateText.runtime(slot.minutes)) left" : u.episode.name)
+            eyebrow.text = u.position >= 60 ? "Pick Up Where You Left Off" : "Next Episode"
+            play((u.position >= 60 ? "Resume " : "Start ") + se)
+            watched = "Mark \(se) as Watched"
         case .outing(let o):
-            meta = "Movie Night · Showtime \(starts.formatted(date: .omitted, time: .shortened))" + (o.place.map { "\n\($0)" } ?? "")
+            meta = "Movie Night · Showtime \(short(starts ?? .now))" + (o.place.map { "\n\($0)" } ?? "")
+            eyebrow.text = "Tonight"
             primary.configuration?.title = "Your Night Out"
             primary.configuration?.image = UIImage(systemName: "person.2.fill")
-        case .free, .intermission, .headOut: return
+        case .intermission, .headOut: return
         }
-        if case .outing = slot { more.isHidden = true } else {
-            meta += " · " + timing
+        if let live {
+            // On the clock: how long's left and when it's over, the bar, and pause or resume.
+            let paused = live.pausedAt != nil
+            let left = max(Int((TimeInterval(live.runtime * 60) - live.elapsed) / 60), 1)
+            eyebrow.text = paused ? "Paused" : "Now Showing"
+            eyebrow.textColor = paused ? Theme.secondary : Theme.accent
+            meta = (code.map { "\($0) · " } ?? "") + "\(DateText.runtime(left)) left · Done by \(short(live.ends))"
+            progress.progress = Float(live.elapsed / TimeInterval(max(live.runtime * 60, 1)))
+            progress.progressTintColor = paused ? Theme.secondary : .white
+            primary.configuration?.title = paused ? "Resume" : "Pause"
+            primary.configuration?.image = UIImage(systemName: paused ? "play.fill" : "pause.fill")
+        } else if let starts, !isOuting(slot) {
+            eyebrow.text = "Up Next"
+            meta += " · Starts \(short(starts))"
+        }
+        if isOuting(slot) { more.isHidden = true } else {
             more.isHidden = false
             more.menu = UIMenu(children: [
                 UIAction(title: watched, image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.onDone?() },
                 UIAction(title: title.mediaType == .tv ? "Go to Show" : "Go to Film", image: UIImage(systemName: "info.circle")) { [weak self] _ in self?.onOpen?() },
             ])
         }
+        eyebrow.accessibilityLabel = eyebrow.text
         hero.show(title, meta: meta)
+    }
+
+    private func isOuting(_ slot: TonightViewController.Slot) -> Bool {
+        if case .outing = slot { return true }
+        return false
     }
 
     /// Nothing in progress: lead with something people are watching and a way to find more.
     func configureEmpty(_ suggestion: Title?) {
         current = nil
+        eyebrow.text = "Nothing On Yet"
+        eyebrow.textColor = Theme.accent
+        progress.isHidden = true
         primary.configuration?.title = "Find Something to Watch"
         primary.configuration?.image = UIImage(systemName: "magnifyingglass")
         more.isHidden = true
         if let suggestion {
-            hero.show(suggestion, meta: "Nothing on tonight yet. Add a film or start a show and tonight plans itself.")
+            hero.show(suggestion, meta: "Everyone's watching this. Add a film or start a show and it'll be here.")
         } else {
-            hero.name.text = "Nothing on tonight, yet"
-            hero.meta.text = "Add a film or start a show and tonight plans itself."
+            hero.name.text = "Nothing on, yet"
+            hero.meta.text = "Add a film or start a show and it'll be here."
         }
     }
 }

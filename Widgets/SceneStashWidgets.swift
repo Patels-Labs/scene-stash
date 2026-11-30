@@ -103,7 +103,7 @@ struct TonightWidget: Widget {
                 .containerBackground(for: .widget) { Art(id: first?.id, tint: first?.tint) }
                 .widgetURL(first.flatMap { WidgetSnapshot.link($0.id, $0.type, $0.name) })
         }
-        .configurationDisplayName("Tonight")
+        .configurationDisplayName("Now")
         .description("What's on tonight, and when.")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
@@ -117,7 +117,7 @@ private struct TonightView: View {
         if !snapshot.unlocked { Message(label: "All-Access Pass", title: "Unlock in Scene Stash") } else if let first = snapshot.programme.first {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("Tonight" + (snapshot.doors.map { " · From " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+                    Text("Now" + (snapshot.doors.map { " · From " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
                     Spacer(minLength: 4)
                     Text("\(snapshot.booked / 60)h \(snapshot.booked % 60)m")
                 }
@@ -141,7 +141,7 @@ private struct TonightView: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
-            Message(label: "Tonight", title: "Nothing on yet")
+            Message(label: "Now", title: "Nothing on yet")
         }
     }
 }

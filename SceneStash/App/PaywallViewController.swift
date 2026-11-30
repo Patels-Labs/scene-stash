@@ -10,7 +10,7 @@ final class PaywallViewController: UIViewController {
 
     private static let benefits: [(String, String, String)] = [
         ("sparkles", "Year in Review", "A year-end reel of everything you watched, ready to share."),
-        ("play.circle", "Live Activity and Widgets", "A Live Activity with time left and when it ends, plus Tonight on your Home Screen."),
+        ("play.circle", "Live Activity and Widgets", "A Live Activity with time left and when it ends, plus what's on Now on your Home Screen."),
         ("calendar", "Marathons", "Plan a whole franchise or season across nights, with breaks."),
         ("clock.arrow.circlepath", "History", "Every film you finish is kept with its date, your rating and a note."),
         ("bell.badge", "Premiere Alerts and Icons", "A nudge the night a new episode lands, and a set of alternate app icons."),
