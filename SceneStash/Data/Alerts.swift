@@ -1,8 +1,8 @@
 import UIKit
 import UserNotifications
 
-/// Premiere alerts, an All-Access extra. At most two kinds, never more: one at six on the evening a new episode
-/// of a show you're watching lands, and one three days before a season premiere of anything in your stash.
+/// Premiere alerts: one at six on the evening a new episode of a show you're watching lands, and one three
+/// days before a season premiere of anything in your stash. Plus a nudge before a line-up's break ends.
 enum Alerts {
     static let category = "episode"
 
@@ -61,8 +61,31 @@ enum Alerts {
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
     }
 
-    /// These alerts are the only notifications the app schedules, so clearing means clearing everything pending.
+    private static let breakID = "break"
+    /// The break alert waiting to fire, so clearing the premiere alerts can put it back.
+    private static var pendingBreak: (next: String, at: Date)?
+
+    /// Five minutes before a line-up's break ends, if alerts are on.
+    static func breakOver(_ next: String, at date: Date) {
+        guard enabled, date > .now else { return }
+        pendingBreak = (next, date)
+        let content = UNMutableNotificationContent()
+        content.title = "Break's nearly over"
+        content.body = "\(next) starts in 5 minutes."
+        content.categoryIdentifier = category
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSinceNow, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: breakID, content: content, trigger: trigger))
+    }
+
+    static func cancelBreak() {
+        guard pendingBreak != nil else { return }
+        pendingBreak = nil
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [breakID])
+    }
+
+    /// Clears everything pending, then puts back a break alert that's still to come.
     private static func clear() {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        if let b = pendingBreak, b.at > .now { breakOver(b.next, at: b.at) }
     }
 }
