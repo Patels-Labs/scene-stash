@@ -21,6 +21,7 @@ final class Ticket: UIView {
             shape.lineCap = .round
             shape.lineJoin = .round
         }
+        stubShape.fillColor = Theme.accent.withAlphaComponent(0).cgColor // fades in from clear amber, not from nothing
         line.strokeEnd = 0
         dots.opacity = 0
         stubShape.strokeEnd = 0
@@ -74,17 +75,6 @@ final class Ticket: UIView {
     /// Snaps the stub away to where it sits in the icon: dropped and tipped.
     func tear() {
         Spring.move(response: 0.5, bounce: 0.45) { self.stub.transform = self.torn }
-    }
-
-    /// Jumps straight to the icon's pose, for when an animation is skipped.
-    func finish() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for shape in [line, stubShape] { shape.removeAllAnimations(); shape.strokeEnd = 1 }
-        dots.opacity = 1
-        stubShape.fillColor = Theme.accent.cgColor
-        CATransaction.commit()
-        stub.transform = torn
     }
 
     /// The line and dots fade while the stub falls away.

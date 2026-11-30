@@ -37,6 +37,8 @@ final class LaunchCurtain: UIView {
     func play() {
         Task {
             layoutIfNeeded()
+            // A beat of black first, so launch work can't swallow the start of the draw.
+            try? await Task.sleep(for: .seconds(0.15))
             ticket.drawOn(duration: 0.55)
             try? await Task.sleep(for: .seconds(0.6))
             ticket.land()
