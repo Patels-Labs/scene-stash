@@ -1,6 +1,6 @@
 import UIKit
 
-/// First launch: the icon comes to life → a poster wall → "Watched it?" → streaming services → your library.
+/// First launch: the icon draws itself → a poster wall → "Watched it?" → streaming services → your library.
 final class OnboardingViewController: UIViewController {
     private let stage = UIView()
     private let bar = UIStackView()
@@ -85,7 +85,8 @@ final class OnboardingViewController: UIViewController {
         let reduce = UIAccessibility.isReduceMotionEnabled
         Spring.move(response: 0.7, {
             self.coldOpen.alpha = 0
-            if !reduce { self.coldOpen.ticket.transform = self.coldOpen.ticket.transform.scaledBy(x: 1.25, y: 1.25) }
+            // The ticket lifts away as the wall comes up behind it.
+            if !reduce { self.coldOpen.ticket.transform = self.coldOpen.ticket.transform.translatedBy(x: 0, y: -70).scaledBy(x: 0.8, y: 0.8) }
         }, completion: { _ in self.coldOpen.removeFromSuperview() })
         if !reduce { bar.transform = CGAffineTransform(translationX: 0, y: 40) }
         Spring.move(response: 0.6, bounce: 0.2, delay: 0.7) {
@@ -253,12 +254,24 @@ private final class WallBeat: UIView {
     func deal() {
         let lift = UIAccessibility.isReduceMotionEnabled ? .identity : CGAffineTransform(translationX: 0, y: 60).scaledBy(x: 0.88, y: 0.88)
         for (i, tile) in tiles.enumerated() {
+            let wave = Double(i % 4 + i / 4)
             tile.alpha = 0
             tile.transform = lift
-            Spring.move(response: 0.9, delay: Double(i % 4 + i / 4) * 0.06) {
+            Spring.move(response: 0.9, delay: wave * 0.06) {
                 tile.alpha = 1
                 tile.transform = .identity
             }
+            guard lift != .identity else { continue }
+            // Each poster arrives as an empty amber outline, like the ticket, and its artwork fills in on a second wave.
+            let outline = UIView()
+            outline.backgroundColor = Theme.bg
+            outline.layer.borderColor = Theme.accent.cgColor
+            outline.layer.borderWidth = 2
+            outline.layer.cornerRadius = 10
+            outline.layer.cornerCurve = .continuous
+            tile.addSubview(outline)
+            outline.pin(to: tile)
+            Spring.move(response: 0.5, delay: 0.5 + wave * 0.09, { outline.alpha = 0 }, completion: { _ in outline.removeFromSuperview() })
         }
         for (i, line) in words.arrangedSubviews.enumerated() {
             line.alpha = 0
@@ -271,156 +284,49 @@ private final class WallBeat: UIView {
     }
 }
 
-/// The app icon coming to life: out of the dark, the ticket rises, its stub tears off, and the name lands under it.
+/// The app icon drawing itself: the ticket's line draws on, the stub fills and tears off, and the name lands under it.
 private final class ColdOpen: UIView {
     let ticket = Ticket()
-    private let halo = Halo()
-    private let wordmark = UILabel.make(UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 40, weight: .black, width: .compressed)))
-    private let tilt = CGAffineTransform(rotationAngle: -14 * .pi / 180)
+    private let wordmark = UILabel.make(UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(
+        descriptor: UIFont.systemFont(ofSize: 34, weight: .heavy).fontDescriptor.withDesign(.rounded)!, size: 34)), Theme.accent)
 
     init() {
         super.init(frame: .zero)
         backgroundColor = Theme.bg // matches the launch screen, so the cut from launch is invisible
         accessibilityElementsHidden = true
-        wordmark.attributedText = NSAttributedString(string: "SCENE STASH", attributes: [.kern: 2, .font: wordmark.font!, .foregroundColor: Theme.text])
+        wordmark.text = "Scene Stash"
         wordmark.textAlignment = .center
-        [halo, ticket, wordmark].forEach { addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
-        halo.pin(to: self)
+        [ticket, wordmark].forEach { addSubview($0); $0.translatesAutoresizingMaskIntoConstraints = false }
         NSLayoutConstraint.activate([
             ticket.centerXAnchor.constraint(equalTo: centerXAnchor),
             ticket.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -40),
-            ticket.widthAnchor.constraint(equalToConstant: 260),
+            ticket.widthAnchor.constraint(equalToConstant: 240),
             ticket.heightAnchor.constraint(equalTo: ticket.widthAnchor),
-            wordmark.topAnchor.constraint(equalTo: ticket.bottomAnchor, constant: -36),
+            wordmark.topAnchor.constraint(equalTo: ticket.bottomAnchor, constant: -40),
             wordmark.centerXAnchor.constraint(equalTo: centerXAnchor),
         ])
-        halo.alpha = 0
-        ticket.alpha = 0
-        ticket.transform = CGAffineTransform(translationX: 0, y: 120).scaledBy(x: 0.8, y: 0.8)
         wordmark.alpha = 0
-        wordmark.transform = CGAffineTransform(translationX: 0, y: 20)
+        wordmark.transform = CGAffineTransform(translationX: 0, y: 18)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// About two and a half seconds. Returns early if cancelled; whoever cancels sets the end state.
+    /// About three seconds. Returns early if cancelled; whoever cancels sets the end state.
     func play() async {
         func wait(_ seconds: Double) async -> Bool { (try? await Task.sleep(for: .seconds(seconds))) != nil }
-        Spring.move(response: 1.6) { self.halo.alpha = 1 }
+        layoutIfNeeded()
         guard await wait(0.2) else { return }
-        Spring.move(response: 1.0, bounce: 0.12) {
-            self.ticket.alpha = 1
-            self.ticket.transform = self.tilt
-        }
-        guard await wait(1.0) else { return }
+        ticket.drawOn(duration: 0.9)
+        guard await wait(0.95) else { return }
+        ticket.land()
+        guard await wait(0.55) else { return }
         Haptics.thunk()
         ticket.tear()
         guard await wait(0.3) else { return }
-        Spring.move(response: 0.8) {
+        Spring.move(response: 0.7) {
             self.wordmark.alpha = 1
             self.wordmark.transform = .identity
         }
         _ = await wait(1.1)
-    }
-}
-
-/// The icon's low amber light, so the ticket sits in a room rather than on a void.
-private final class Halo: UIView {
-    override class var layerClass: AnyClass { CAGradientLayer.self }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        let glow = layer as! CAGradientLayer
-        glow.type = .radial
-        glow.colors = [UIColor(red: 1, green: 0.6, blue: 0.2, alpha: 0.32).cgColor, UIColor(red: 1, green: 0.6, blue: 0.2, alpha: 0).cgColor]
-        glow.startPoint = CGPoint(x: 0.5, y: 0.45)
-        glow.endPoint = CGPoint(x: 1.25, y: 0.9)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-}
-
-/// The ticket from the app icon, drawn on the same 100-unit grid as Design/build_icon.swift.
-final class Ticket: UIView {
-    private let body = TicketPiece(CGRect(x: 12, y: 31, width: 52, height: 38))
-    private let stub = TicketPiece(CGRect(x: 64, y: 31, width: 22, height: 38))
-    private let perforation = CAShapeLayer()
-    private let letter = UILabel()
-
-    init() {
-        super.init(frame: .zero)
-        perforation.fillColor = UIColor(white: 0, alpha: 0.55).cgColor
-        letter.textColor = .black
-        letter.text = "S"
-        addSubview(body)
-        layer.addSublayer(perforation)
-        addSubview(letter)
-        addSubview(stub)
-        stub.layer.anchorPoint = CGPoint(x: 0.75, y: 0.5) // tips about the tear line, as in the icon
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// A rect on the 100-unit grid as ticket stock: rounded, with the notches cut from the tear line.
-    static func shape(_ rect: CGRect, unit u: CGFloat) -> CGPath {
-        let scaled = CGRect(x: rect.minX * u, y: rect.minY * u, width: rect.width * u, height: rect.height * u)
-        let notches = CGMutablePath()
-        for y: CGFloat in [31, 69] { notches.addEllipse(in: CGRect(x: 59.5 * u, y: (y - 4.5) * u, width: 9 * u, height: 9 * u)) }
-        return CGPath(roundedRect: scaled, cornerWidth: 5 * u, cornerHeight: 5 * u, transform: nil).subtracting(notches)
-    }
-
-    /// Snaps the stub away to where it sits in the icon: dropped and tipped.
-    func tear() {
-        let u = bounds.width / 100
-        Spring.move(response: 0.5, bounce: 0.45) {
-            self.stub.transform = CGAffineTransform(rotationAngle: 11 * .pi / 180).concatenating(CGAffineTransform(translationX: 3.5 * u, y: 3.5 * u))
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let u = bounds.width / 100
-        body.bounds = bounds
-        body.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        stub.bounds = bounds
-        stub.center = CGPoint(x: 75 * u, y: 50 * u)
-        perforation.place(bounds)
-        let dots = CGMutablePath()
-        for i in 0..<6 { dots.addEllipse(in: CGRect(x: 62.2 * u, y: (39 + CGFloat(i) * 4.4) * u, width: 1.6 * u, height: 1.6 * u)) }
-        perforation.path = dots
-        // The icon's display face: SF Pro Compressed Black, its cap height centred on (38, 50).
-        let font = UIFont.systemFont(ofSize: 46 * u, weight: .black, width: .compressed)
-        letter.font = font
-        letter.sizeToFit()
-        letter.center = CGPoint(x: 38 * u, y: 50 * u - (font.ascender - font.capHeight / 2) + letter.bounds.midY)
-    }
-}
-
-/// One piece of the ticket: top-lit amber stock with the notches cut from the tear line, and its drop shadow.
-private final class TicketPiece: UIView {
-    private let rect: CGRect
-    private let stock = CAGradientLayer()
-    private let shape = CAShapeLayer()
-
-    init(_ rect: CGRect) {
-        self.rect = rect
-        super.init(frame: .zero)
-        stock.colors = [UIColor(red: 1, green: 0.8, blue: 0.45, alpha: 1).cgColor, Theme.accent.cgColor]
-        stock.startPoint = CGPoint(x: 0.5, y: rect.minY / 100)
-        stock.endPoint = CGPoint(x: 0.5, y: rect.maxY / 100)
-        stock.mask = shape
-        layer.addSublayer(stock)
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.7
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let u = bounds.width / 100
-        let path = Ticket.shape(rect, unit: u)
-        stock.place(bounds)
-        shape.path = path
-        layer.shadowPath = path
-        layer.shadowOffset = CGSize(width: 0, height: 2.5 * u)
-        layer.shadowRadius = 3 * u
     }
 }
 
