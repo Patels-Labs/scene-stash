@@ -1,6 +1,6 @@
 import UIKit
 
-/// Your library as shelves: what you're watching, your watchlist, what you've watched, marathons and extras.
+/// Your library as shelves: what you're watching, your watchlist, what you've watched, line-ups and extras.
 final class LibraryViewController: UIViewController, UICollectionViewDelegate {
     nonisolated private enum Section: Hashable { case stats, watching, watchlist, watched, marathons, extras, empty }
     nonisolated private enum Extra: Hashable { case year, passport, history, alerts }
@@ -82,7 +82,7 @@ final class LibraryViewController: UIViewController, UICollectionViewDelegate {
                 guard let m = Store.shared.marathons().first(where: { $0.uuid == uuid }) else { return }
                 let left = m.remaining
                 let next = m.upcomingPlan().first { !$0.slots.isEmpty }?.day.start
-                cell.configure(.init(backdrop: TMDB.imageURL(left.first?.backdrop ?? m.pieces.first?.backdrop, .backdrop), title: m.name ?? "Marathon",
+                cell.configure(.init(backdrop: TMDB.imageURL(left.first?.backdrop ?? m.pieces.first?.backdrop, .backdrop), title: m.name ?? "Line-up",
                                      caption: next.map { $0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) } ?? "Nothing scheduled",
                                      detail: left.isEmpty ? "All watched" : "\(left.count) left · about \(DateText.runtime(left.reduce(0) { $0 + $1.minutes }))"))
             case .extra(let e): cell.configure(Self.extra(e))
@@ -105,7 +105,7 @@ final class LibraryViewController: UIViewController, UICollectionViewDelegate {
             case .watching: header.configure("Watching") { [weak self] in self?.openList(.watching) }
             case .watchlist: header.configure("Watchlist") { [weak self] in self?.openList(.watchlist) }
             case .watched: header.configure("Watched") { [weak self] in self?.openList(.seen) }
-            case .marathons: header.configure("Marathons") { [weak self] in self?.navigationController?.pushViewController(MarathonListViewController(), animated: true) }
+            case .marathons: header.configure("Line-ups") { [weak self] in self?.navigationController?.pushViewController(LineupListViewController(), animated: true) }
             case .extras: header.configure("Extras")
             default: header.configure("")
             }
@@ -173,7 +173,7 @@ final class LibraryViewController: UIViewController, UICollectionViewDelegate {
             openDetail(t) { [weak self] in self?.dataSource.indexPath(for: item).flatMap { collectionView.cellForItem(at: $0) } }
         case .marathon(let uuid):
             guard let m = Store.shared.marathons().first(where: { $0.uuid == uuid }) else { return }
-            withPass { navigationController?.pushViewController(MarathonPlannerViewController(marathon: m), animated: true) }
+            navigationController?.pushViewController(LineupViewController(marathon: m), animated: true)
         case .extra(.year): withPass { present(YearViewController(), animated: true) }
         case .extra(.passport): withPass { navigationController?.pushViewController(PassportViewController(), animated: true) }
         case .extra(.history): withPass { navigationController?.pushViewController(StubBookViewController(), animated: true) }

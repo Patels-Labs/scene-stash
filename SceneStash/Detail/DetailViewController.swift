@@ -23,6 +23,7 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
     private let secondary = CapsuleButton.glass("Plan a Night Out", image: "person.2.fill")
     private let trailer = CapsuleButton.circle("play.rectangle", label: "Watch trailer")
     private let status = CapsuleButton.circle("plus", label: "Add to Watchlist")
+    private let lineup = CapsuleButton.circle("calendar.badge.plus", label: "Add to Line-up")
     private let overview = UILabel.make(Theme.text(.subheadline), UIColor(white: 1, alpha: 0.72), lines: 3)
     private let info = UILabel.make(Theme.text(.footnote), Theme.secondary, lines: 3)
 
@@ -125,7 +126,7 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
 
     private func buildHero() {
         hero.show(item, meta: nil)
-        let row = UIStackView(arrangedSubviews: [secondary, trailer, status])
+        let row = UIStackView(arrangedSubviews: [secondary, lineup, trailer, status])
         row.spacing = 10
         row.alignment = .center
         overview.isUserInteractionEnabled = true
@@ -141,12 +142,16 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
         primary.addAction(UIAction { [weak self] _ in self?.primaryTapped() }, for: .primaryActionTriggered)
         secondary.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            item.mediaType == .movie ? planNight() : withPass { self.planMarathon() }
+            item.mediaType == .movie ? planNight() : planMarathon()
         }, for: .primaryActionTriggered)
         trailer.addAction(UIAction { [weak self] _ in
             if let url = self?.detail?.trailerURL { UIApplication.shared.open(url) }
         }, for: .primaryActionTriggered)
         status.addAction(UIAction { [weak self] _ in self?.addToWatchlist() }, for: .primaryActionTriggered)
+        lineup.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            addToLineup(detail?.title ?? item)
+        }, for: .primaryActionTriggered)
     }
 
     @objc private func toggleOverview() {
@@ -180,6 +185,7 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
             secondary.configuration?.title = planned ? "Your Night Out" : "Plan a Night Out"
             secondary.configuration?.image = UIImage(systemName: "person.2.fill")
             secondary.isHidden = false
+            lineup.isHidden = (d?.runtime ?? 0) == 0 || (d?.title ?? item).unreleased
         } else {
             if let next = nextEpisode {
                 primary.configuration?.title = "Mark S\(next.season), E\(next.episode) Watched"
@@ -191,8 +197,9 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
                 primary.isEnabled = false
             }
             primary.isHidden = d == nil
-            secondary.configuration?.title = "Plan a Marathon"
-            secondary.configuration?.image = UIImage(systemName: "calendar")
+            secondary.configuration?.title = "Add to Line-up"
+            secondary.configuration?.image = UIImage(systemName: "calendar.badge.plus")
+            lineup.isHidden = true
             secondary.isHidden = d?.mainSeasons.isEmpty ?? true
         }
         trailer.isHidden = d?.trailerURL == nil
@@ -304,30 +311,11 @@ final class DetailViewController: UIViewController, UICollectionViewDelegate {
         present(UINavigationController(rootViewController: form), animated: true)
     }
 
-    /// A show's marathon is the rest of the selected season. A film series plans its own from its page.
+    /// Pick episodes for a line-up, starting on the season you're looking at.
     private func planMarathon() {
-        guard let detail else { return }
         Haptics.tap()
-        if let season = selectedSeason {
-            let episodes = (seasonEpisodes[season] ?? []).filter {
-                DateText.isPast($0.airDate) && !watched.contains(EpisodeKey(season: $0.seasonNumber, episode: $0.episodeNumber))
-            }
-            guard !episodes.isEmpty else {
-                alert("Season \(season) is all watched", "Choose another season first.")
-                return
-            }
-            let pieces = episodes.map {
-                Piece(id: detail.id, isEpisode: true, name: detail.name, detail: $0.name, poster: detail.posterPath, backdrop: $0.stillPath ?? detail.backdropPath,
-                      minutes: $0.runtime ?? detail.runtime ?? 45, season: $0.seasonNumber, episode: $0.episodeNumber)
-            }
-            navigationController?.pushViewController(MarathonPlannerViewController(name: "\(detail.name) · Season \(season)", pieces: pieces), animated: true)
-        }
-    }
-
-    private func alert(_ title: String, _ message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, animated: true)
+        let picker = EpisodePickerViewController(show: detail?.title ?? item, season: selectedSeason) { [weak self] pieces in self?.addToLineup(pieces) }
+        navigationController?.pushViewController(picker, animated: true)
     }
 
     private func share() {

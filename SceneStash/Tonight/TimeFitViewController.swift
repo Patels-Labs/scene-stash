@@ -12,7 +12,6 @@ final class TimeFitViewController: UIViewController, UICollectionViewDelegate {
     }
 
     private let options: [Option]
-    private let untilLightsUp: Int
     private let onPick: (Option) -> Void
     private let lengths = UISegmentedControl()
     private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: {
@@ -23,15 +22,14 @@ final class TimeFitViewController: UIViewController, UICollectionViewDelegate {
     private var dataSource: UICollectionViewDiffableDataSource<Int, Int>!
     private var fits: [Int: TimeFit.Fit] = [:]
 
-    init(options: [Option], untilLightsUp: Int, onPick: @escaping (Option) -> Void) {
+    init(options: [Option], onPick: @escaping (Option) -> Void) {
         self.options = options
-        self.untilLightsUp = untilLightsUp
         self.onPick = onPick
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var choices: [(String, Int)] { [("45m", 45), ("1h 30m", 90), ("2h", 120), ("3h", 180), ("All Night", max(untilLightsUp, 180))] }
+    private var choices: [(String, Int)] { [("45m", 45), ("1h 30m", 90), ("2h", 120), ("3h", 180), ("4h", 240)] }
 
     override func viewDidLoad() {
         super.viewDidLoad()

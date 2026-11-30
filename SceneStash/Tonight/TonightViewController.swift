@@ -32,8 +32,8 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             }
         }
     }
-    nonisolated private enum Section: Hashable { case hero, night, watchlist, upcoming, trending }
-    nonisolated private enum Item: Hashable { case hero, night(String), watchlist(Title), upcoming(Upcoming), trending(Title) }
+    nonisolated private enum Section: Hashable { case hero, lineup, night, watchlist, upcoming, trending }
+    nonisolated private enum Item: Hashable { case hero, slot(Int), night(String), watchlist(Title), upcoming(Upcoming), trending(Title) }
 
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
     private var dataSource: UICollectionViewDiffableDataSource<Section, Item>!
@@ -51,8 +51,6 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     /// Tonight's night out, when there is one: the programme bends around its showtime.
     private var outingTimes: (showtime: Date, lightsUp: Date)?
     private var doors: Date { marathon?.doors ?? .now }
-    /// Midnight-ish, or later if tonight's film runs past it. Only "I've Got…" still uses it.
-    private var lightsUp: Date { max(Self.lightsUp(), outingTimes?.lightsUp ?? .distantPast) }
     /// Something you've actually planned for today: a marathon day or a night out. Only then does the whole
     /// programme go on the clock.
     private var planned: Bool { marathon != nil || outingTimes != nil }
@@ -110,7 +108,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
 
     private func tick() {
         var snap = dataSource.snapshot()
-        snap.reconfigureItems([.hero])
+        snap.reconfigureItems(snap.itemIdentifiers.filter { if case .slot = $0 { true } else { $0 == .hero } })
         dataSource.apply(snap, animatingDifferences: false)
     }
 
@@ -182,7 +180,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     private func buildProgramme() -> [Slot] {
         // A marathon day takes over the programme: its pieces in order, intermissions between.
         if let (m, _, planned) = Store.shared.marathonToday(), let first = planned.first {
-            marathon = (m.name ?? "Marathon", first.start)
+            marathon = (m.name ?? "Line-up", first.start)
             var slots: [Slot] = []
             for (i, p) in planned.enumerated() {
                 if p.piece.isEpisode, let s = p.piece.season, let e = p.piece.episode {
@@ -264,14 +262,6 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         let start = max(showtime, doors)
         slots.append(.outing(Outing(uuid: night.uuid, title: night.title, place: night.place, minutes: max(Int(lightsUp.timeIntervalSince(start) / 60), 1))))
         return slots + queue
-    }
-
-    /// Midnight, unless that's under an hour away (or past), in which case two hours from now.
-    static func lightsUp(now: Date = .now) -> Date {
-        let cal = Calendar.current
-        let midnight = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
-        let hour = cal.component(.hour, from: now)
-        return hour >= 5 && midnight.timeIntervalSince(now) >= 3600 ? midnight : now.addingTimeInterval(2 * 3600)
     }
 
     /// Hands the Home Screen widgets what they show: the programme, the next premiere, and a punch card.
@@ -378,6 +368,13 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
                 let section = NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [.init(layoutSize: size)]))
                 section.contentInsets.bottom = 28
                 return section
+            case .lineup:
+                var c = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
+                c.backgroundColor = .clear
+                let section = NSCollectionLayoutSection.list(using: c, layoutEnvironment: env)
+                section.boundarySupplementaryItems = [Shelf.header()]
+                section.contentInsets.bottom = 32
+                return section
             case .night: return Shelf.feature(height: (env.container.effectiveContentSize.width - Shelf.margin * 2) * 9 / 16)
             case .upcoming: return Shelf.posters(captions: 2)
             case .watchlist, .trending: return Shelf.posters()
@@ -414,8 +411,13 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             default: break
             }
         }
+        let slotReg = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { [unowned self] cell, _, item in
+            guard case .slot(let i) = item, programme.indices.contains(i) else { return }
+            configureSlot(cell, i)
+        }
         let headerReg = UICollectionView.SupplementaryRegistration<ShelfHeader>(elementKind: ShelfHeader.kind) { [unowned self] header, _, indexPath in
             switch dataSource.sectionIdentifier(for: indexPath.section) {
+            case .lineup: header.configure("Line-up") { [weak self] in self?.openLineup() }
             case .night: header.configure("Movie Nights") { [weak self] in self?.openTab("nights") }
             case .watchlist: header.configure("Your Watchlist") { [weak self] in self?.openTab("stash") }
             case .upcoming: header.configure("Coming Soon")
@@ -426,6 +428,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { cv, indexPath, item in
             switch item {
             case .hero: cv.dequeueConfiguredReusableCell(using: heroReg, for: indexPath, item: item)
+            case .slot: cv.dequeueConfiguredReusableCell(using: slotReg, for: indexPath, item: item)
             case .night: cv.dequeueConfiguredReusableCell(using: nightReg, for: indexPath, item: item)
             case .upcoming, .trending, .watchlist: cv.dequeueConfiguredReusableCell(using: posterReg, for: indexPath, item: item)
             }
@@ -438,6 +441,10 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     private func applySnapshot() {
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
         snap.appendSections([.hero]); snap.appendItems([.hero])
+        // Today's line-up, start to finish, under the hero.
+        if marathon != nil, !programme.isEmpty {
+            snap.appendSections([.lineup]); snap.appendItems(programme.indices.map(Item.slot))
+        }
         let tonight = Store.shared.tonightsNight()?.uuid
         if let next = Store.shared.nights().first(where: { $0.status() != .creditsRolled && $0.uuid != tonight }), let uuid = next.uuid {
             snap.appendSections([.night]); snap.appendItems([.night(uuid)])
@@ -447,8 +454,28 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         if !ready.isEmpty { snap.appendSections([.watchlist]); snap.appendItems(ready.map(Item.watchlist)) }
         if !upcoming.isEmpty { snap.appendSections([.upcoming]); snap.appendItems(upcoming.prefix(10).map(Item.upcoming)) }
         if programme.isEmpty, !trending.isEmpty { snap.appendSections([.trending]); snap.appendItems(trending.map(Item.trending)) }
-        snap.reconfigureItems([.hero])
+        snap.reconfigureItems(snap.itemIdentifiers.filter { if case .slot = $0 { true } else { $0 == .hero } })
         dataSource.apply(snap, animatingDifferences: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    /// One row of today's line-up: when, what, and how long.
+    private func configureSlot(_ cell: UICollectionViewListCell, _ i: Int) {
+        let slot = programme[i], start = startTimes()[i]
+        var c = UIListContentConfiguration.valueCell()
+        c.secondaryTextProperties.font = Theme.text(.subheadline).monospacedDigits
+        let live = i == 0 ? live : nil
+        switch slot {
+        case .episode(let u): c.text = "\(u.show.name) · S\(u.episode.seasonNumber), E\(u.episode.episodeNumber)"
+        case .film(let f), .pick(let f): c.text = f.title.name
+        case .outing(let o): c.text = o.title.name
+        case .intermission(let m), .headOut(let m): c.text = "Break · \(m) min"
+        }
+        c.textProperties.color = live != nil ? Theme.accent : slot.title == nil ? Theme.secondary : Theme.text
+        c.secondaryText = live.map { "Now · done \($0.ends.formatted(date: .omitted, time: .shortened))" } ?? start.formatted(date: .omitted, time: .shortened)
+        c.secondaryTextProperties.color = live != nil ? Theme.accent : Theme.secondary
+        cell.contentConfiguration = c
+        cell.backgroundConfiguration = .listCell()
+        cell.backgroundConfiguration?.backgroundColor = Card.fill
     }
 
     // MARK: Actions
@@ -490,7 +517,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         for f in Store.shared.all(.watchlist) where f.mediaType == .movie && f.runtime > 0 && (f.releaseDate.map { DateText.isPast($0) } ?? true) {
             options.append(.init(title: f.title, kind: .watchlist, pieces: [Int(f.runtime)]))
         }
-        let sheet = TimeFitViewController(options: options, untilLightsUp: Int(lightsUp.timeIntervalSinceNow / 60)) { [weak self] option in
+        let sheet = TimeFitViewController(options: options) { [weak self] option in
             guard let self else { return }
             if case .episodes(let e) = option.kind {
                 navigationController?.pushViewController(EpisodeViewController(show: option.title, episode: e), animated: true)
@@ -498,11 +525,21 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
                 openDetail(option.title) { nil }
             }
         }
+        sheet.navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Plan a Line-up", primaryAction: UIAction { [weak self] _ in
+            self?.dismiss(animated: true) { self?.openLineup() }
+        })
         let nav = UINavigationController(rootViewController: sheet)
         nav.navigationBar.prefersLargeTitles = true
         nav.sheetPresentationController?.detents = [.medium(), .large()]
         nav.sheetPresentationController?.prefersGrabberVisible = true
         present(nav, animated: true)
+    }
+
+    /// Today's line-up if there is one, otherwise a new one starting now.
+    private func openLineup() {
+        Haptics.tap()
+        let lineup = Store.shared.marathonToday().map { LineupViewController(marathon: $0.0) } ?? LineupViewController(pieces: [])
+        navigationController?.pushViewController(lineup, animated: true)
     }
 
     private func openTab(_ identifier: String) {
@@ -518,6 +555,11 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
         let title: Title
         switch item {
+        case .slot(let i):
+            guard let title = programme.indices.contains(i) ? programme[i].title : nil else { return }
+            Haptics.tap()
+            openDetail(title) { nil }
+            return
         case .night(let uuid):
             guard let night = Store.shared.night(uuid: uuid) else { return }
             navigationController?.pushViewController(NightViewController(night: night), animated: true)

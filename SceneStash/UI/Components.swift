@@ -69,13 +69,16 @@ extension UIViewController {
 
     /// Long-press menu shared by every poster.
     func titleMenu(_ title: Title) -> UIContextMenuConfiguration {
-        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             let current = Store.shared.tracked(title.id, title.mediaType)?.status
             var actions: [UIMenuElement] = (title.unreleased ? [.watchlist] : TrackStatus.allCases).map { status in
                 UIAction(title: status.label, image: UIImage(systemName: status.symbol), state: current == status ? .on : .off) { _ in
                     Store.shared.track(title, status: status)
                     Haptics.success()
                 }
+            }
+            if !title.unreleased {
+                actions.append(UIAction(title: "Add to Line-up", image: UIImage(systemName: "calendar.badge.plus")) { [weak self] _ in self?.addToLineup(title) })
             }
             if current != nil {
                 actions.append(UIAction(title: title.unreleased ? "Remove from Watchlist" : "Remove from Library", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in

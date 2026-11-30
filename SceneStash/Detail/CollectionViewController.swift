@@ -1,6 +1,6 @@
 import UIKit
 
-/// A film series in watch order: the series' art with Next and a marathon of the rest, how far through you
+/// A film series in watch order: the series' art with Next and a line-up of the rest, how far through you
 /// are, and each film with a tick.
 final class CollectionViewController: UIViewController, UICollectionViewDelegate {
     nonisolated private enum Item: Hashable { case hero, film(Title) }
@@ -11,7 +11,7 @@ final class CollectionViewController: UIViewController, UICollectionViewDelegate
     private var runtimes: [Int: Int] = [:]
     private let hero = HeroView()
     private let primary = CapsuleButton.primary("Next", image: "play.fill")
-    private let marathon = CapsuleButton.glass("Plan the Rest as a Marathon", image: "calendar")
+    private let marathon = CapsuleButton.glass("Add the Rest to a Line-up", image: "calendar.badge.plus")
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
     private var dataSource: UICollectionViewDiffableDataSource<Int, Item>!
 
@@ -40,7 +40,7 @@ final class CollectionViewController: UIViewController, UICollectionViewDelegate
         }
         hero.content.setCustomSpacing(10, after: primary)
         primary.addAction(UIAction { [weak self] _ in self?.startNext() }, for: .primaryActionTriggered)
-        marathon.addAction(UIAction { [weak self] _ in self?.withPass { self?.planMarathon() } }, for: .primaryActionTriggered)
+        marathon.addAction(UIAction { [weak self] _ in self?.planMarathon() }, for: .primaryActionTriggered)
 
         let heroReg = UICollectionView.CellRegistration<HostCell, Item> { [unowned self] cell, _, _ in cell.host(hero) }
         let filmReg = UICollectionView.CellRegistration<OrderCell, Item> { [unowned self] cell, _, item in
@@ -149,12 +149,9 @@ final class CollectionViewController: UIViewController, UICollectionViewDelegate
 
     private func planMarathon() {
         Haptics.tap()
-        // ponytail: unwatched parts only; rewatch marathons would need per-marathon progress.
-        let pieces = parts.filter { !seen($0) }.map {
-            Piece(id: $0.id, isEpisode: false, name: $0.name, detail: nil, poster: $0.posterPath, backdrop: $0.backdropPath, minutes: runtimes[$0.id] ?? 120)
-        }
+        let pieces = parts.filter { !seen($0) }.map { Piece.film($0, minutes: runtimes[$0.id] ?? 120) }
         guard !pieces.isEmpty else { return }
-        navigationController?.pushViewController(MarathonPlannerViewController(name: name, pieces: pieces), animated: true)
+        addToLineup(pieces)
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { indexPath.section == 1 }
