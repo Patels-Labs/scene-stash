@@ -263,7 +263,7 @@ private struct LockScreenView: View {
             HStack(spacing: 12) {
                 Poster(id: attributes.id, tint: tint).frame(width: 44, height: 66)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(state.finished ? "Finished" : state.pausedAt == nil ? "Now Showing" : "Paused").font(.caption.weight(.semibold)).foregroundStyle(tint).lineLimit(1)
+                    Text(state.finished ? (state.next == nil ? "Finished" : "Finished · Up Next") : state.pausedAt == nil ? "Now Showing" : "Paused").font(.caption.weight(.semibold)).foregroundStyle(tint).lineLimit(1)
                     Text(attributes.name).font(.system(.title3, weight: .bold)).foregroundStyle(.white).lineLimit(1)
                     Status(attributes: attributes, state: state).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
                 }
@@ -271,6 +271,9 @@ private struct LockScreenView: View {
                 Controls(state: state, tint: tint)
             }
             TimeBar(attributes: attributes, state: state, tint: tint)
+            if let next = state.next, !state.finished {
+                NextLine(attributes: attributes, state: state, next: next)
+            }
             if attributes.stinger, !state.finished {
                 HStack(spacing: 8) {
                     Text("After the credits").font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
@@ -290,7 +293,9 @@ private struct Status: View {
     let state: NowShowingAttributes.ContentState
 
     var body: some View {
-        if state.finished {
+        if state.finished, let next = state.next {
+            Text("Up next: \(next)" + (state.nextBreak > 0 ? " after a \(state.nextBreak) min break" : ""))
+        } else if state.finished {
             Text("Marked as watched. Rate it in Scene Stash.")
         } else if state.pausedAt != nil {
             let s = Int(state.elapsed())
@@ -311,7 +316,13 @@ private struct Controls: View {
     let tint: Color
 
     var body: some View {
-        if !state.finished {
+        if state.finished, state.next != nil {
+            Button(intent: StartNextIntent()) { Image(systemName: "forward.fill").frame(width: 40, height: 40) }
+                .tint(tint).foregroundStyle(.black)
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Start next")
+        } else if !state.finished {
             HStack(spacing: 8) {
                 if state.pausedAt == nil {
                     Button(intent: PauseWatchingIntent()) { Image(systemName: "pause.fill").frame(width: 40, height: 40) }
@@ -328,6 +339,28 @@ private struct Controls: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.circle)
+        }
+    }
+}
+
+/// "Next 22:10 · Severance · S2, E4 · Done by 01:40". Times follow the end, so they're left off while paused.
+private struct NextLine: View {
+    let attributes: NowShowingAttributes
+    let state: NowShowingAttributes.ContentState
+    let next: String
+
+    var body: some View {
+        let end = attributes.end(state)
+        let playing = state.pausedAt == nil
+        let starts = end + TimeInterval(state.nextBreak * 60)
+        HStack(spacing: 6) {
+            Text(playing ? "Next \(starts.formatted(date: .omitted, time: .shortened))" : "Next").font(.caption.weight(.semibold)).foregroundStyle(.white)
+            Text(next).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            Spacer(minLength: 4)
+            if playing, let after = state.doneAfter {
+                Text("Done by \((end + TimeInterval(after * 60)).formatted(date: .omitted, time: .shortened))")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            }
         }
     }
 }

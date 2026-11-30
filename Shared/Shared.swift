@@ -54,8 +54,10 @@ nonisolated struct WidgetSnapshot: Codable, Sendable {
     static var pause: (() async -> Void)?
     static var resume: (() async -> Void)?
     static var finish: (() async -> Void)?
+    static var startNext: (() async -> Void)?
 
     static func runPause() async { await pause?() }
+    static func runStartNext() async { await startNext?() }
     static func runResume() async { await resume?() }
     static func runFinish() async { await finish?() }
 }
@@ -67,6 +69,11 @@ nonisolated struct NowShowingAttributes: ActivityAttributes {
         var startedAt: Date
         var pausedAt: Date?
         var finished = false
+        /// What's on after this one ("Severance · S2, E4"), the break before it, and for a line-up, minutes
+        /// from this one ending to the whole line-up ending. Times hang off `end`, so they move with a pause.
+        var next: String? = nil
+        var nextBreak = 0
+        var doneAfter: Int? = nil
 
         func elapsed(at now: Date = .now) -> TimeInterval { (pausedAt ?? now).timeIntervalSince(startedAt) }
     }
@@ -95,6 +102,15 @@ nonisolated struct ResumeWatchingIntent: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         await WatchHooks.runResume()
+        return .result()
+    }
+}
+
+nonisolated struct StartNextIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start Next"
+    init() {}
+    func perform() async throws -> some IntentResult {
+        await WatchHooks.runStartNext()
         return .result()
     }
 }

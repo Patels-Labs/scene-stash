@@ -12,6 +12,25 @@ extension Notification.Name {
 final class WatchSession {
     static let shared = WatchSession()
 
+    /// What comes after: the next in today's line-up, or a show's next episode.
+    struct Next: Codable {
+        let id: Int
+        let name: String
+        let poster: String?
+        let backdrop: String?
+        let runtime: Int
+        var season: Int?
+        var episode: Int?
+        /// Minutes between the current one ending and this starting.
+        let breakMinutes: Int
+        /// For a line-up: minutes from this starting to the line-up ending.
+        let rest: Int?
+
+        var key: EpisodeKey? { season.flatMap { s in episode.map { EpisodeKey(season: s, episode: $0) } } }
+        var label: String { key.map { "\(name) · S\($0.season), E\($0.episode)" } ?? name }
+        var title: Title { Title(id: id, mediaType: key == nil ? .movie : .tv, name: name, posterPath: poster, backdropPath: backdrop) }
+    }
+
     struct State: Codable {
         let id: Int
         let name: String
@@ -25,6 +44,7 @@ final class WatchSession {
         /// Set when this is an episode; `id` and `name` are then the show's.
         var season: Int?
         var episode: Int?
+        var next: Next? = nil
 
         var key: EpisodeKey? { season.flatMap { s in episode.map { EpisodeKey(season: s, episode: $0) } } }
         var elapsed: TimeInterval { (pausedAt ?? .now).timeIntervalSince(startedAt) }
@@ -32,11 +52,22 @@ final class WatchSession {
         var ends: Date { Date.now.addingTimeInterval(TimeInterval(runtime * 60) - elapsed) }
         var title: Title { Title(id: id, mediaType: season == nil ? .movie : .tv, name: name, posterPath: poster, backdropPath: backdrop) }
         #if !targetEnvironment(macCatalyst)
-        var content: NowShowingAttributes.ContentState { .init(startedAt: startedAt, pausedAt: pausedAt) }
+        var content: NowShowingAttributes.ContentState {
+            .init(startedAt: startedAt, pausedAt: pausedAt, next: next?.label, nextBreak: next?.breakMinutes ?? 0,
+                  doneAfter: next?.rest.map { (next?.breakMinutes ?? 0) + $0 })
+        }
         #endif
     }
 
     private static let key = "watchSession"
+    private static let pendingKey = "watchNext"
+
+    /// What was next when the last one finished, for the Lock Screen's Start Next.
+    private struct Pending: Codable { let next: Next; let finishedAt: Date }
+    private var pending: Pending? {
+        get { SharedBox.defaults.data(forKey: Self.pendingKey).flatMap { try? JSONDecoder().decode(Pending.self, from: $0) } }
+        set { SharedBox.defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.pendingKey) }
+    }
     private(set) var state: State? {
         didSet {
             SharedBox.defaults.set(state.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.key)
@@ -55,6 +86,7 @@ final class WatchSession {
         WatchHooks.pause = { [weak self] in await self?.pause() }
         WatchHooks.resume = { [weak self] in await self?.resume() }
         WatchHooks.finish = { [weak self] in await self?.finish() }
+        WatchHooks.startNext = { [weak self] in await self?.startNext() }
     }
 
     func start(_ title: Title, runtime: Int, from seconds: Int, stinger: Bool, episode: EpisodeKey? = nil) async {
@@ -70,8 +102,42 @@ final class WatchSession {
                       stinger: stinger, tint: tint, startedAt: Date.now.addingTimeInterval(-TimeInterval(seconds)), pausedAt: nil,
                       season: episode?.season, episode: episode?.episode)
         Store.shared.setPosition(max(seconds, 1), for: title, runtime: runtime)
+        pending = nil
+        Alerts.cancelBreak()
         Haptics.thunk()
         await restoreActivity()
+        // Worked out after the activity's up, as a show's next episode may need fetching.
+        guard let s = state, let next = await findNext(s), state?.id == s.id, state?.key == s.key else { return }
+        state?.next = next
+        await update()
+    }
+
+    /// Starts what was next when the last one finished: the Lock Screen's button after Finished.
+    func startNext() async {
+        guard let p = pending, Date.now.timeIntervalSince(p.finishedAt) < 6 * 3600 else { return }
+        let n = p.next
+        var stinger = false
+        if n.key == nil, let d = try? await TMDB.shared.detail(n.id, .movie) { stinger = d.midCredits || d.afterCredits }
+        // A film picks up where you left it.
+        let from = n.key == nil ? Int(Store.shared.tracked(n.id, .movie)?.position ?? 0) : 0
+        await start(n.title, runtime: n.runtime, from: from, stinger: stinger, episode: n.key)
+    }
+
+    /// Next in today's line-up if this is in it; otherwise, for an episode, the show's next one if it's out.
+    private func findNext(_ s: State) async -> Next? {
+        if let (m, _, slots) = Store.shared.marathonToday(),
+           let i = slots.firstIndex(where: { $0.piece.id == s.id && $0.piece.season == s.season && $0.piece.episode == s.episode }) {
+            guard i + 1 < slots.count, let last = slots.last else { return nil }
+            let p = slots[i + 1].piece
+            return Next(id: p.id, name: p.name, poster: p.poster, backdrop: p.backdrop, runtime: p.minutes, season: p.season, episode: p.episode,
+                        breakMinutes: slots[i].piece.breakAfter ?? Int(m.breakMinutes), rest: Int(last.end.timeIntervalSince(slots[i + 1].start) / 60))
+        }
+        guard let k = s.key, let season = try? await TMDB.shared.season(show: s.id, number: k.season) else { return nil }
+        var episode = season.episodes.first { $0.episodeNumber == k.episode + 1 }
+        if episode == nil { episode = (try? await TMDB.shared.season(show: s.id, number: k.season + 1))?.episodes.first }
+        guard let e = episode, DateText.isPast(e.airDate) else { return nil }
+        return Next(id: s.id, name: s.name, poster: s.poster, backdrop: e.stillPath ?? s.backdrop, runtime: e.runtime ?? s.runtime,
+                    season: e.seasonNumber, episode: e.episodeNumber, breakMinutes: 0, rest: nil)
     }
 
     /// Puts the Live Activity up for the running session if there isn't one. iOS ends them when the app is
@@ -117,6 +183,10 @@ final class WatchSession {
     func finish() async {
         guard let s = state else { return }
         state = nil
+        if let next = s.next {
+            pending = Pending(next: next, finishedAt: .now)
+            if next.breakMinutes >= 10 { Alerts.breakOver(next.label, at: .now + TimeInterval((next.breakMinutes - 5) * 60)) }
+        }
         if let key = s.key {
             Store.shared.setWatched([key], watched: true, show: s.title, runtime: s.runtime)
         } else {
@@ -127,7 +197,9 @@ final class WatchSession {
         var final = s.content
         final.finished = true
         for activity in Activity<NowShowingAttributes>.activities {
-            await activity.end(.init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(10 * 60)))
+            // With something next, it stays up through the break so Start Next is there when you're back.
+            let stay = max((s.next?.breakMinutes ?? 0) + 5, 10)
+            await activity.end(.init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(TimeInterval(stay * 60))))
         }
         #endif
     }
