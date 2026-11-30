@@ -18,5 +18,23 @@ do {
 
     let tooLong = MarathonPlan.plan([film("x", 300)], days: [MarathonDay(start: at(20), end: at(22))], breakMinutes: 0, runOver: true)
     assert(tooLong.days[0].isEmpty && tooLong.left.count == 1, "a 5h film can't squeeze into a 2h evening, even running over")
+    // Line-ups: a break after one piece only, and an open day where everything fits.
+    var dune = film("dune", 167); dune.breakAfter = 30
+    let mixed = MarathonPlan.plan([dune, film("ep", 50), film("ep2", 50)], days: [.open(at(14))], breakMinutes: 5, runOver: false)
+    assert(mixed.left.isEmpty && mixed.days[0].count == 3, "an open day fits everything")
+    assert(mixed.days[0][1].start == at(14 + 197.0 / 60), "30 minute break after Dune, not the usual 5")
+    assert(mixed.days[0][2].start == at(14 + 252.0 / 60), "the usual 5 minutes after the episode")
+    assert(!mixed.days[0].contains { $0.overruns })
+
+    // Open days stop counting at 4am after their day; stop-by days at their stop-by.
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+    let open = MarathonDay.open(at(14))
+    assert(open.isOpen && open.expires(utc) == utc.startOfDay(for: at(14)).addingTimeInterval(28 * 3600))
+    assert(sat.expires(utc) == sat.end && !sat.isOpen)
+
+    // Saved before breaks per piece existed: still decodes, with no break of its own.
+    let old = #"[{"id":1,"isEpisode":false,"name":"Old","minutes":90}]"#.data(using: .utf8)!
+    let decoded = try! JSONDecoder().decode([Piece].self, from: old)
+    assert(decoded.count == 1 && decoded[0].breakAfter == nil)
     print("marathon checks passed")
 }

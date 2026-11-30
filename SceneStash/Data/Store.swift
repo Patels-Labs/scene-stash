@@ -76,7 +76,8 @@ final class WatchedEpisode: NSManagedObject {
     var key: EpisodeKey { EpisodeKey(season: Int(season), episode: Int(episode)) }
 }
 
-/// A saved marathon. Pieces and days are stored as JSON so the plan can change shape freely.
+/// A saved line-up (called Marathon in the store, from before line-ups could mix anything). Pieces and days
+/// are stored as JSON so the plan can change shape freely.
 @objc(Marathon)
 final class Marathon: NSManagedObject {
     @NSManaged var uuid: String?
@@ -96,17 +97,28 @@ final class Marathon: NSManagedObject {
         set { daysData = try? JSONEncoder().encode(newValue) }
     }
 
-    /// What's still to watch: films not yet seen, episodes not yet punched.
+    /// What's still to watch. A piece is done once it's been watched since the line-up was made, so a
+    /// rewatch you've lined up stays until you've watched it again.
     @MainActor var remaining: [Piece] {
-        pieces.filter { p in
-            if p.isEpisode, let s = p.season, let e = p.episode { return !Store.shared.watched(show: p.id).contains(EpisodeKey(season: s, episode: e)) }
-            return Store.shared.tracked(p.id, .movie)?.status != .seen
+        let since = createdAt ?? .distantPast
+        return pieces.filter { p in
+            if p.isEpisode, let s = p.season, let e = p.episode {
+                let watched = Store.shared.episodes(show: p.id).first { $0.key == EpisodeKey(season: s, episode: e) }
+                return (watched?.watchedAt ?? .distantPast) < since || watched == nil
+            }
+            guard let film = Store.shared.tracked(p.id, .movie), film.status == .seen else { return true }
+            return (film.watchedAt ?? .distantPast) < since
         }
+    }
+
+    /// The days still to come (or under way), today's starting no earlier than now.
+    func daysAhead(now: Date = .now) -> [MarathonDay] {
+        days.filter { $0.expires() > now }.map { MarathonDay(start: max($0.start, now), end: $0.end) }
     }
 
     /// The plan for what's left, from today on. Today's doors open no earlier than now.
     @MainActor func upcomingPlan(now: Date = .now) -> [(day: MarathonDay, slots: [PlannedSlot])] {
-        let ahead = days.filter { $0.end > now }.map { MarathonDay(start: max($0.start, now), end: $0.end) }
+        let ahead = daysAhead(now: now)
         let plan = MarathonPlan.plan(remaining, days: ahead, breakMinutes: Int(breakMinutes), runOver: runOver)
         return Array(zip(ahead, plan.days)).map { ($0, $1) }
     }
@@ -328,14 +340,19 @@ final class Store {
         return m
     }
 
-    /// Today's slice of whichever marathon has something planned for today.
+    /// Today's slice of whichever line-up has something planned for today; the earliest, if there are two.
     func marathonToday(now: Date = .now) -> (Marathon, MarathonDay, [PlannedSlot])? {
-        for m in marathons() {
-            if let today = m.upcomingPlan(now: now).first(where: { Calendar.current.isDate($0.day.start, inSameDayAs: now) && !$0.slots.isEmpty }) {
-                return (m, today.day, today.slots)
-            }
+        marathons().compactMap { m -> (Marathon, MarathonDay, [PlannedSlot])? in
+            guard let today = m.upcomingPlan(now: now).first(where: { Calendar.current.isDate($0.day.start, inSameDayAs: now) && !$0.slots.isEmpty }) else { return nil }
+            return (m, today.day, today.slots)
         }
-        return nil
+        .min { ($0.2.first?.start ?? .distantFuture) < ($1.2.first?.start ?? .distantFuture) }
+    }
+
+    /// Line-ups with something left to watch and a day still to come, soonest first.
+    func upcomingLineups(now: Date = .now) -> [Marathon] {
+        marathons().filter { !$0.remaining.isEmpty && !$0.daysAhead(now: now).isEmpty }
+            .sorted { ($0.daysAhead(now: now).first?.start ?? .distantFuture) < ($1.daysAhead(now: now).first?.start ?? .distantFuture) }
     }
 
     func remove(_ title: Title) {
