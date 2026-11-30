@@ -5,6 +5,8 @@ import UIKit
 final class LaunchCurtain: UIView {
     private let backing = UIView()
     private let ticket = Ticket()
+    /// "A Patel's Labs App", one label per letter so each can rise in on its own.
+    private let byline = UIStackView()
 
     /// Covers the window from the first frame; `play()` runs it once the scene is actually on screen.
     /// Nil with Reduce Motion.
@@ -30,22 +32,50 @@ final class LaunchCurtain: UIView {
             ticket.widthAnchor.constraint(equalToConstant: 220),
             ticket.heightAnchor.constraint(equalTo: ticket.widthAnchor),
         ])
+
+        let font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: UIFont(
+            descriptor: UIFont.systemFont(ofSize: 14, weight: .semibold).fontDescriptor.withDesign(.rounded)!, size: 14))
+        let lab = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: UIFont(
+            descriptor: UIFont.systemFont(ofSize: 14, weight: .heavy).fontDescriptor.withDesign(.rounded)!, size: 14))
+        for (text, isLab) in [("A ", false), ("Patel's Labs", true), (" App", false)] {
+            for ch in text {
+                let letter = UILabel.make(isLab ? lab : font, isLab ? Theme.accent : UIColor(white: 1, alpha: 0.72))
+                letter.text = String(ch)
+                letter.alpha = 0
+                letter.transform = CGAffineTransform(translationX: 0, y: 7)
+                byline.addArrangedSubview(letter)
+            }
+        }
+        byline.alignment = .lastBaseline
+        addSubview(byline)
+        byline.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            byline.centerXAnchor.constraint(equalTo: centerXAnchor),
+            byline.topAnchor.constraint(equalTo: ticket.centerYAnchor, constant: 72), // just under the ticket's body
+        ])
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// About 2.8 seconds, then the curtain removes itself.
+    /// About 3.3 seconds, then the curtain removes itself.
     func play() {
         Task {
             layoutIfNeeded()
             // A beat of black first, so launch work can't swallow the start of the draw.
             try? await Task.sleep(for: .seconds(0.2))
             ticket.drawOn(duration: 0.85)
+            // The byline rises in letter by letter while the stub draws, and is whole well before the tear.
+            for (i, letter) in byline.arrangedSubviews.enumerated() {
+                UIView.animate(withDuration: 0.32, delay: 0.6 + Double(i) * 0.022, options: .curveEaseOut) {
+                    letter.alpha = 1
+                    letter.transform = .identity
+                }
+            }
             try? await Task.sleep(for: .seconds(0.9))
             ticket.land()
-            try? await Task.sleep(for: .seconds(0.45))
+            try? await Task.sleep(for: .seconds(0.625))
             Haptics.thunk()
             ticket.tear()
-            try? await Task.sleep(for: .seconds(0.45))
+            try? await Task.sleep(for: .seconds(0.625))
             let reveal = open()
             try? await Task.sleep(for: .seconds(reveal))
             removeFromSuperview()
@@ -82,6 +112,7 @@ final class LaunchCurtain: UIView {
         hole.add(grow, forKey: "grow")
         isUserInteractionEnabled = false
         ticket.vanish()
+        UIView.animate(withDuration: 0.2) { self.byline.alpha = 0 }
         return grow.duration
     }
 }
