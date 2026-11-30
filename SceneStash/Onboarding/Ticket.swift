@@ -33,6 +33,9 @@ final class Ticket: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The middle of the body, on the grid: the window opens around this point.
+    static let bodyCentre = CGPoint(x: 39.5, y: 50)
+
     /// The body as a closed shape, in this view's coordinates: the window the launch animation opens into the app.
     static func body(unit u: CGFloat) -> CGPath {
         let path = CGMutablePath()
@@ -79,13 +82,13 @@ final class Ticket: UIView {
 
     /// The line and dots fade while the stub falls away.
     func vanish() {
-        animate(line, "opacity", to: 0, duration: 0.14)
-        animate(dots, "opacity", to: 0, duration: 0.1)
+        animate(line, "opacity", to: 0, duration: 0.2)
+        animate(dots, "opacity", to: 0, duration: 0.15)
         let drop = torn.concatenating(CGAffineTransform(translationX: 0, y: bounds.height * 0.3))
-        UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
+        UIView.animate(withDuration: 0.5, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
             self.stub.transform = drop.rotated(by: 0.3)
-            self.stub.alpha = 0
         }
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { self.stub.alpha = 0 }
     }
 
     private func stroke(_ shape: CAShapeLayer, delay: TimeInterval, duration: TimeInterval) {
@@ -96,11 +99,12 @@ final class Ticket: UIView {
         draw.beginTime = CACurrentMediaTime() + delay
         draw.fillMode = .backwards
         draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.25, 1)
+        // Model value and animation in one transaction: committing the model first flashes the finished line for a frame.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shape.strokeEnd = 1
-        CATransaction.commit()
         shape.add(draw, forKey: "draw")
+        CATransaction.commit()
     }
 
     private func animate(_ shape: CAShapeLayer, _ keyPath: String, to value: Any, duration: TimeInterval) {
@@ -111,8 +115,8 @@ final class Ticket: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shape.setValue(value, forKeyPath: keyPath)
-        CATransaction.commit()
         shape.add(change, forKey: keyPath)
+        CATransaction.commit()
     }
 
     override func layoutSubviews() {
