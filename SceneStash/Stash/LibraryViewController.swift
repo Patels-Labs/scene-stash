@@ -73,7 +73,7 @@ final class LibraryViewController: UIViewController, UICollectionViewDelegate {
             cell.configure(nil, "\(s.minutes / 60) hours · \(s.films) films · \(s.episodes) episodes" + (s.streak > 1 ? " · \(s.streak)-day streak" : ""))
         }
         let emptyReg = UICollectionView.CellRegistration<EmptyCell, Item> { cell, _, _ in
-            cell.configure("Nothing here yet", "Add films and shows from Search, or from Tonight, and they'll collect here.")
+            cell.configure("Nothing here yet", "Add films and shows from Search, or from Now, and they'll collect here.")
         }
         let wideReg = UICollectionView.CellRegistration<WideLockup, Item> { cell, _, item in
             switch item {

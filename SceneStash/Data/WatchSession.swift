@@ -28,6 +28,8 @@ final class WatchSession {
 
         var key: EpisodeKey? { season.flatMap { s in episode.map { EpisodeKey(season: s, episode: $0) } } }
         var elapsed: TimeInterval { (pausedAt ?? .now).timeIntervalSince(startedAt) }
+        /// When it'll be over if you carry on now; a pause pushes it back minute by minute.
+        var ends: Date { Date.now.addingTimeInterval(TimeInterval(runtime * 60) - elapsed) }
         var title: Title { Title(id: id, mediaType: season == nil ? .movie : .tv, name: name, posterPath: poster, backdropPath: backdrop) }
         #if !targetEnvironment(macCatalyst)
         var content: NowShowingAttributes.ContentState { .init(startedAt: startedAt, pausedAt: pausedAt) }
