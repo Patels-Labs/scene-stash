@@ -39,6 +39,8 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
     private var dataSource: UICollectionViewDiffableDataSource<Section, Item>!
     private var details: [Int: TitleDetail] = [:]
     private var upNext: [UpNext] = []
+    /// The watchlist shuffle; emptied on pull to refresh for a fresh set.
+    private var shuffle: [Int: Int] = [:]
     private var programme: [Slot] = []
     /// False until the first programme is worked out, so the hero doesn't offer "nothing on" while it loads.
     private var loaded = false
@@ -67,6 +69,7 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
         collectionView.delegate = self
         collectionView.refreshControl = UIRefreshControl(frame: .zero, primaryAction: UIAction { [weak self] _ in
             self?.details.removeAll()
+            self?.shuffle.removeAll()
             self?.refresh()
         })
         view.addSubview(collectionView)
@@ -210,12 +213,22 @@ final class TonightViewController: UIViewController, UICollectionViewDelegate {
             return Self.around(night: Outing(uuid: uuid, title: night.title, place: night.whereLine, minutes: 0),
                                showtime: times.showtime, lightsUp: times.lightsUp, doors: doors, queue: slots)
         }
-        if let pick = Store.shared.all(.watchlist).first(where: {
+        // A few watchlist films, in a shuffled order that holds until you pull to refresh or reopen the app.
+        let picks = Store.shared.all(.watchlist).filter {
             $0.mediaType == .movie && $0.runtime > 0 && ($0.releaseDate.map { DateText.isPast($0) } ?? true)
-        }) {
+        }
+        for pick in picks.sorted(by: { rank(Int($0.tmdbID)) < rank(Int($1.tmdbID)) }).prefix(3) {
             slots.append(.pick(Film(title: pick.title, position: 0, runtime: Int(pick.runtime))))
         }
         return slots
+    }
+
+    /// A film's place in the watchlist shuffle, drawn the first time it's seen.
+    private func rank(_ id: Int) -> Int {
+        if let r = shuffle[id] { return r }
+        let r = Int.random(in: 0..<Int.max)
+        shuffle[id] = r
+        return r
     }
 
     /// Whatever's on the clock leads, whatever the plan: it's what you're actually watching. It comes out of
