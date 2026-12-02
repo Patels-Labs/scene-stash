@@ -206,10 +206,16 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
 
     private func configureDataSource() {
         let cell = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { [unowned self] cell, _, item in configure(cell, item) }
+        let control = UICollectionView.CellRegistration<ControlRowCell, Item> { [unowned self] cell, _, item in configureControl(cell, item) }
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(elementKind: UICollectionView.elementKindSectionHeader) { [unowned self] h, _, ip in
             configureHeader(h, ip)
         }
-        dataSource = UICollectionViewDiffableDataSource(collectionView: list) { cv, ip, item in cv.dequeueConfiguredReusableCell(using: cell, for: ip, item: item) }
+        dataSource = UICollectionViewDiffableDataSource(collectionView: list) { cv, ip, item in
+            switch item {
+            case .start, .stop, .runOver: cv.dequeueConfiguredReusableCell(using: control, for: ip, item: item)
+            default: cv.dequeueConfiguredReusableCell(using: cell, for: ip, item: item)
+            }
+        }
         dataSource.supplementaryViewProvider = { cv, kind, ip in cv.dequeueConfiguredReusableSupplementary(using: header, for: ip) }
         dataSource.reorderingHandlers.canReorderItem = { if case .piece = $0 { true } else { false } }
         dataSource.reorderingHandlers.didReorder = { [weak self] transaction in
@@ -225,31 +231,6 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
         var c = UIListContentConfiguration.valueCell()
         cell.accessories = []
         switch item {
-        case .start(let d):
-            c.text = days.count > 1 ? "Day \(d + 1) starts" : "Starts"
-            let picker = Self.picker(.dateAndTime, days[d].start, label: c.text ?? "Starts")
-            picker.addAction(UIAction { [weak self, weak picker] _ in self?.setStart(d, picker?.date) }, for: .valueChanged)
-            cell.accessories = [.customView(configuration: .init(customView: picker, placement: .trailing()))]
-        case .stop(let d):
-            c = .subtitleCell()
-            c.text = "Stop by"
-            c.secondaryText = days[d].isOpen ? "Off: it finishes when it finishes" : nil
-            c.secondaryTextProperties.color = Theme.secondary
-            let toggle = UISwitch()
-            toggle.isOn = !days[d].isOpen
-            toggle.accessibilityLabel = "Stop by"
-            toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.setStopBy(d, on: toggle?.isOn ?? false) }, for: .valueChanged)
-            // Picker and switch share one accessory: as two, the picker's size comes out wrong and it slides under the switch.
-            let controls = UIStackView(arrangedSubviews: [toggle])
-            controls.spacing = 10
-            controls.alignment = .center
-            if !days[d].isOpen {
-                let picker = Self.picker(.time, days[d].end, label: "Stop by")
-                picker.addAction(UIAction { [weak self, weak picker] _ in self?.setEnd(d, picker?.date) }, for: .valueChanged)
-                controls.insertArrangedSubview(picker, at: 0)
-            }
-            controls.frame.size = controls.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-            cell.accessories = [.customView(configuration: .init(customView: controls, placement: .trailing(), maintainsFixedSize: true))]
         case .addDay:
             c = .cell()
             c.text = "Add Another Day"
@@ -259,15 +240,6 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
             c.text = "Usual break"
             c.secondaryText = breakMinutes == 0 ? "None" : "\(breakMinutes) min"
             cell.accessories = [.popUpMenu(breakMenu(current: breakMinutes, usual: nil) { [weak self] m in self?.breakMinutes = m ?? 0; self?.replan() })]
-        case .runOver:
-            c = .subtitleCell()
-            c.text = "Let the last one run over"
-            c.secondaryText = "Finish it, up to an hour late, rather than moving it to the next day."
-            c.secondaryTextProperties.color = Theme.secondary
-            let toggle = UISwitch()
-            toggle.isOn = runOver
-            toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.runOver = toggle?.isOn ?? true; self?.replan() }, for: .valueChanged)
-            cell.accessories = [.customView(configuration: .init(customView: toggle, placement: .trailing()))]
         case .piece(let i):
             let p = pieces[i]
             c = .subtitleCell()
@@ -292,6 +264,7 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
                 self?.pieces[i].breakAfter = m
                 self?.replan()
             }, displayed: .always), .reorder(displayed: .always)]
+        case .start, .stop, .runOver: break // ControlRowCell
         case .add:
             c = .cell()
             c.text = "Add Films or Episodes"
@@ -306,6 +279,37 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
         cell.contentConfiguration = c
         cell.backgroundConfiguration = .listCell()
         cell.backgroundConfiguration?.backgroundColor = Card.fill
+    }
+
+    /// Rows with pickers and switches. They're laid out in the cell itself: as list accessories, date pickers
+    /// size themselves wrongly and run off the edge of the card.
+    private func configureControl(_ cell: ControlRowCell, _ item: Item) {
+        switch item {
+        case .start(let d):
+            let title = days.count > 1 ? "Day \(d + 1) starts" : "Starts"
+            let picker = Self.picker(.dateAndTime, days[d].start, label: title)
+            picker.addAction(UIAction { [weak self, weak picker] _ in self?.setStart(d, picker?.date) }, for: .valueChanged)
+            cell.set(title, detail: nil, controls: [picker])
+        case .stop(let d):
+            let toggle = UISwitch()
+            toggle.isOn = !days[d].isOpen
+            toggle.accessibilityLabel = "Stop by"
+            toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.setStopBy(d, on: toggle?.isOn ?? false) }, for: .valueChanged)
+            var controls: [UIView] = [toggle]
+            if !days[d].isOpen {
+                let picker = Self.picker(.time, days[d].end, label: "Stop by")
+                picker.addAction(UIAction { [weak self, weak picker] _ in self?.setEnd(d, picker?.date) }, for: .valueChanged)
+                controls.insert(picker, at: 0)
+            }
+            cell.set("Stop by", detail: days[d].isOpen ? "Off: it finishes when it finishes" : nil, controls: controls)
+        case .runOver:
+            let toggle = UISwitch()
+            toggle.isOn = runOver
+            toggle.accessibilityLabel = "Let the last one run over"
+            toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.runOver = toggle?.isOn ?? true; self?.replan() }, for: .valueChanged)
+            cell.set("Let the last one run over", detail: "Finish it, up to an hour late, rather than moving it to the next day.", controls: [toggle])
+        default: break
+        }
     }
 
     private func configureHeader(_ header: UICollectionViewListCell, _ ip: IndexPath) {
@@ -549,6 +553,48 @@ extension Piece {
     static func episode(_ e: Episode, of show: TitleDetail) -> Piece {
         Piece(id: show.id, isEpisode: true, name: show.name, detail: e.name, poster: show.posterPath, backdrop: e.stillPath ?? show.backdropPath,
               minutes: e.runtime ?? show.runtime ?? 45, season: e.seasonNumber, episode: e.episodeNumber)
+    }
+}
+
+/// A list row with a title (and a quieter line under it) on the left and its controls on the right.
+final class ControlRowCell: UICollectionViewListCell {
+    private let title = UILabel.make(Theme.text(.body), Theme.text, lines: 0)
+    private let detail = UILabel.make(Theme.text(.footnote), Theme.secondary, lines: 0)
+    private let controls = UIStackView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let text = UIStackView(arrangedSubviews: [title, detail])
+        text.axis = .vertical
+        text.spacing = 2
+        controls.spacing = 10
+        controls.alignment = .center
+        controls.setContentHuggingPriority(.required, for: .horizontal)
+        controls.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [text, controls])
+        row.spacing = 12
+        row.alignment = .center
+        contentView.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let g = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            row.topAnchor.constraint(equalTo: g.topAnchor),
+            row.bottomAnchor.constraint(equalTo: g.bottomAnchor),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
+        ])
+        backgroundConfiguration = .listCell()
+        backgroundConfiguration?.backgroundColor = Card.fill
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ title: String, detail: String?, controls views: [UIView]) {
+        self.title.text = title
+        self.detail.text = detail
+        self.detail.isHidden = detail == nil
+        controls.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        views.forEach(controls.addArrangedSubview)
     }
 }
 
