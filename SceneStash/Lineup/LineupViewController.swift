@@ -239,13 +239,17 @@ final class LineupViewController: UIViewController, UICollectionViewDelegate {
             toggle.isOn = !days[d].isOpen
             toggle.accessibilityLabel = "Stop by"
             toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.setStopBy(d, on: toggle?.isOn ?? false) }, for: .valueChanged)
-            var views: [UICellAccessory] = [.customView(configuration: .init(customView: toggle, placement: .trailing()))]
+            // Picker and switch share one accessory: as two, the picker's size comes out wrong and it slides under the switch.
+            let controls = UIStackView(arrangedSubviews: [toggle])
+            controls.spacing = 10
+            controls.alignment = .center
             if !days[d].isOpen {
                 let picker = Self.picker(.time, days[d].end, label: "Stop by")
                 picker.addAction(UIAction { [weak self, weak picker] _ in self?.setEnd(d, picker?.date) }, for: .valueChanged)
-                views.insert(.customView(configuration: .init(customView: picker, placement: .trailing())), at: 0)
+                controls.insertArrangedSubview(picker, at: 0)
             }
-            cell.accessories = views
+            controls.frame.size = controls.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            cell.accessories = [.customView(configuration: .init(customView: controls, placement: .trailing(), maintainsFixedSize: true))]
         case .addDay:
             c = .cell()
             c.text = "Add Another Day"
