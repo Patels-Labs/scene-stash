@@ -6,3 +6,4 @@ Config/Secrets.xcconfig
 *.p8
 *.p12
 *.mobileprovision
+site/.wrangler/

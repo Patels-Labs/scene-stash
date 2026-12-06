@@ -1,0 +1,7 @@
+{
+  "name": "scenestash-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "routes": [{ "pattern": "scenestash.patelheet.com", "custom_domain": true }]
+}
