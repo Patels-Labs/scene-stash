@@ -856,7 +856,7 @@ final class TonightHeroPageCell: UICollectionViewCell {
             watched = "Mark \(se) as Watched"
         case .outing(let o):
             meta = "Movie Night · Showtime \(short(starts ?? .now))" + (o.place.map { "\n\($0)" } ?? "")
-            eyebrow.text = "Tonight"
+            eyebrow.text = "Today"
             primary.configuration?.title = "Your Night Out"
             primary.configuration?.image = UIImage(systemName: "person.2.fill")
         case .intermission, .headOut: return
