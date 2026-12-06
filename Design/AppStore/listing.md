@@ -64,9 +64,40 @@ https://patelheet30.github.io/scene-stash-pages/privacy
 ## Copyright
 2026 Heet Dhruval Patel
 
-## App Review notes
-Scene Stash is free, with no accounts, sign-in or in-app purchases.
+## App Review notes [4000]
+Paste into both the reply to App Review and App Review Information → Notes.
 
-Live Activity: open any film → Start now (pause/resume from the Lock Screen). Widgets can be added from the Home Screen. Line-ups, Year in Review, Cinema Passport and History are on the Library tab; a Line-up can also be started from the hourglass button on Now.
+1. SCREEN RECORDING
+Attached: recorded on iPhone running the latest iOS, starting from launching the app. It shows onboarding, adding titles to the library, the Now tab, a film and a show's pages, ticking off episodes, building a Line-up, starting a Live Activity on the Lock Screen, the after-credits info, a Movie Night with Invite Friends, the Library tab and Home Screen widgets. The app has no accounts, no login and no paid content, so there are no registration, deletion or purchase flows to show.
 
-Film and show data comes from the TMDB API under its free, non-commercial terms, with the required attribution in Settings.
+2. PURPOSE AND AUDIENCE
+Scene Stash is a film and TV tracker for people who watch a lot at home or at the cinema. It solves "what do I watch next, and when will I be done?": Now shows what you're partway through and what comes next with finish times, Line-ups plan a run of films and episodes with breaks and tell you when it ends, and a Live Activity keeps time while you watch. It also tells you if a film has a scene after the credits and which of your streaming services carry a title.
+
+3. SETUP AND MAIN FEATURES
+No login, credentials or sample files are needed.
+- Launch and follow onboarding: swipe through popular titles to mark what you have watched or want to watch, then turn on your streaming services.
+- Now tab: the hero shows what's next; tap Start to begin a Live Activity (pause, resume and finish from the Lock Screen or Dynamic Island).
+- Line-ups: tap the hourglass on Now → Plan a Line-up, or Library → Line-ups → +. Add films and episodes, set a start time and breaks, and see when it ends.
+- Any film or show: tap it from Search or the Library for ratings, viewings, episodes, after-credits info and where to watch.
+- Movie Nights: on a film, plan a night at the cinema; Invite Friends shares it through iCloud.
+- Library tab: Watching, Watchlist, Watched, Line-ups, Year in Review, Cinema Passport and History.
+- Widgets: add Scene Stash widgets from the Home Screen.
+
+4. EXTERNAL SERVICES
+- TMDB API (themoviedb.org): film and TV information, artwork, release dates and streaming availability. Used under TMDB's free, non-commercial terms, with the required attribution in Settings.
+- JustWatch: streaming availability, delivered through the TMDB API and credited in Settings.
+- Apple iCloud (CloudKit): syncs the user's library across their devices and shares Movie Nights with invited friends.
+- Apple Maps: opens directions to a cinema.
+No authentication service, payment processor, analytics, advertising or AI service is used.
+
+5. REGIONAL DIFFERENCES
+The app works the same in all regions. The only differences come from the data: streaming services, where-to-watch results and release dates follow the region the user picks in Settings.
+
+6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
+The app is not in a regulated industry. Film and show artwork and information come from the TMDB API under its terms of use, which allow non-commercial apps to display it with attribution; the app is free with no ads or purchases. No other third-party material is included.
+
+7. IN-APP PURCHASE
+None. Every feature is free.
+
+USER-GENERATED CONTENT
+There is no public content. A Movie Night (with its notes, ratings and photos) is only visible to people the organiser invites through Apple's iCloud sharing. The organiser can remove anyone or stop sharing from Invite Friends, and a guest can leave the night from the same screen.
