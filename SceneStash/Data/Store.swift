@@ -204,7 +204,10 @@ final class Store {
         let request = NSFetchRequest<Tracked>(entityName: "Tracked")
         if let status { request.predicate = NSPredicate(format: "statusRaw == %@", status.rawValue) }
         request.sortDescriptors = [NSSortDescriptor(key: "addedAt", ascending: false)]
-        return (try? context.fetch(request)) ?? []
+        // iCloud can leave two records for one title (added on two devices before they synced); lists show it
+        // once, or a diffable snapshot with the same item twice crashes. ponytail: hides duplicates, doesn't merge them.
+        var seen = Set<String>()
+        return ((try? context.fetch(request)) ?? []).filter { seen.insert("\($0.mediaTypeRaw ?? "")/\($0.tmdbID)").inserted }
     }
 
     func episodes(show: Int? = nil) -> [WatchedEpisode] {
@@ -324,7 +327,8 @@ final class Store {
     func marathons() -> [Marathon] {
         let request = NSFetchRequest<Marathon>(entityName: "Marathon")
         request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
-        return (try? context.fetch(request)) ?? []
+        var seen = Set<String>() // one per line-up, as in all()
+        return ((try? context.fetch(request)) ?? []).filter { $0.uuid.map { seen.insert($0).inserted } ?? true }
     }
 
     func newMarathon(name: String, pieces: [Piece], days: [MarathonDay], breakMinutes: Int, runOver: Bool) -> Marathon {
