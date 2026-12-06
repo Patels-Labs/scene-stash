@@ -104,7 +104,7 @@ struct TonightWidget: Widget {
                 .widgetURL(first.flatMap { WidgetSnapshot.link($0.id, $0.type, $0.name) })
         }
         .configurationDisplayName("Now")
-        .description("What's on tonight, and when.")
+        .description("What's on now, what's next, and when it ends.")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
 }

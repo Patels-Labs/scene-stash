@@ -172,7 +172,7 @@ final class OnboardingViewController: UIViewController {
         let posters = UIStackView(arrangedSubviews: arts)
         posters.spacing = Shelf.gap
         posters.accessibilityElementsHidden = true
-        let words = beatHeader("\(added.count) \(added.count == 1 ? "title" : "titles") in your library", body: "All set. Tonight's picks are waiting.")
+        let words = beatHeader("\(added.count) \(added.count == 1 ? "title" : "titles") in your library", body: "All set. Your picks are waiting on Now.")
         let stack = UIStackView(arrangedSubviews: [posters, words])
         stack.axis = .vertical
         stack.alignment = .center

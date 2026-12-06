@@ -9,43 +9,46 @@ Scene Stash
 Movie & TV Show Tracker
 
 ## Promotional text [170]
-Your watchlist as a stack of ticket stubs. Plan tonight's programme, punch off episodes, and find out if there's a scene after the credits before you leave.
+See what's on now, what's next and when you'll be done. Plan a Line-up of films and shows, keep time on your Lock Screen, and know if there's a scene after the credits.
 
 ## Keywords [100, comma-separated, no spaces]
 watchlist,episodes,series,film,cinema,binge,marathon,diary,log,ratings,streaming,premiere,watched
 
 ## Description [4000]
-Scene Stash keeps track of every film and show you watch, and treats it like a night at the pictures.
+Scene Stash keeps track of every film and show you watch, and plans what you watch next.
 
-TONIGHT'S PROGRAMME
-Open the app and tonight is already laid out: the next episode of everything you're watching, the film you're halfway through, and a pick from your watchlist, timed from doors to lights up.
+NOW
+Open the app and Now shows what's on: the film or episode you're partway through, what comes after it and when you'll be done. Nothing planned? It suggests the next episode of what you're watching and a few picks from your watchlist.
 
-A STASH OF TICKET STUBS
-Add a title and it tears off a ticket into your stash. Sort by Watchlist, Watching and Seen, and rate with a reel you spin instead of a row of stars.
+LINE-UPS
+Plan a run of films and episodes, from a double bill to a whole saga. Pick a start time, add titles from anywhere, set the break after each one, and see exactly when it ends. Set a stop-by time and it spreads across days for you.
 
-PUNCH CARDS FOR SHOWS
-Every season is a punch card. Punch off episodes as you go and always know what's next.
+NOW SHOWING
+Press start and a Live Activity keeps time on your Lock Screen and in the Dynamic Island, with a pause for ads and breaks and what's up next when it finishes.
 
-PICK UP WHERE YOU LEFT OFF
-Stopped a film halfway? Scene Stash remembers where you are and shows it on the film's page and on Tonight.
+EVERY EPISODE
+Tick off episodes as you go, season by season, and always know what's next.
 
 STAY FOR THE CREDITS
 Every film tells you if there's a scene during or after the credits, so you know whether to stay seated.
+
+YOUR LIBRARY
+Everything sorted into Watching, Watchlist and Watched. Rate what you've seen and log every viewing.
 
 WHERE TO WATCH
 Choose your streaming services once and see which ones carry each title in your region.
 
 THE EXTRAS, ALL FREE
-• Your year, on film: a year-end recap of everything you watched, ready to share
-• Now Showing: tap Start now and a Live Activity keeps time on your Lock Screen and in the Dynamic Island, with a pause for ads and breaks
-• Home Screen widgets for tonight's programme, the next premiere and your punch card
-• Marathon planner: set start and end times for each day and the breaks between, and it schedules the films or episodes for you
-• The stub book: every ticket you've collected
-• Premiere alerts the evening a new episode lands and before a new season starts
+• Movie Nights: plan a trip to the cinema, with showtimes and who's going
+• Year in Review: everything you watched this year, ready to share
+• Home Screen widgets for what's on now, the next premiere and the season you're on
+• Cinema Passport: stamps for where and when your films are from
+• History: everything you've watched, by date
+• Alerts the evening a new episode lands and before a new season starts
 • Alternate app icons, including limited-edition ones around the holidays
 
 PRIVATE BY DESIGN
-Free, with no accounts, no ads and no tracking. Your stash syncs through your own iCloud.
+Free, with no accounts, no ads and no tracking. Your library syncs through your own iCloud.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability provided by JustWatch.
 
@@ -64,6 +67,6 @@ https://patelheet30.github.io/scene-stash-pages/privacy
 ## App Review notes
 Scene Stash is free, with no accounts, sign-in or in-app purchases.
 
-Live Activity: open any film → Start now (pause/resume from the Lock Screen). Widgets can be added from the Home Screen. Extras (stub book, year recap, marathon planner) are under the sparkles button on the Stash tab.
+Live Activity: open any film → Start now (pause/resume from the Lock Screen). Widgets can be added from the Home Screen. Line-ups, Year in Review, Cinema Passport and History are on the Library tab; a Line-up can also be started from the hourglass button on Now.
 
 Film and show data comes from the TMDB API under its free, non-commercial terms, with the required attribution in Settings.
